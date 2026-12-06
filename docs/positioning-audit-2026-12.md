@@ -47,7 +47,7 @@ cyClaw 的产品能力已经明显领先于它的对外表达：代码演进到 
 | 3.3 | 架构文档漏掉真实模块 | 同文档未包含 `cyclaw-memory`、`apps/idea`、`skills/`、Observer runtime、trace/retry | 高 | 修复：更新 `docs/architecture.md` |
 | 3.4 | 变更记录重复 | `docs/changelog.md` 是被架空的兼容桩，与根 `CHANGELOG.md` 重复 | 中 | 修复：删除 |
 | 3.5 | 操作说明重复且混杂 | 根目录 `操作文档.md` 与 README 功能重叠，开发态/使用态混写，含本地绝对路径 | 中 | 修复：提取唯一内容后删除 |
-| 3.6 | 绝对本地路径链接 | `docs/cyclaw-agent-interview-drill-v0.1.md:226` 链接为 `/D:/Git/Job%20Search%20Preparation/cyClaw/docs/cyclaw-positioning-v0.1.md:1`，换机器即断 | 高 | 修复：改为相对链接并指向新定位文档 |
+| 3.6 | 绝对本地路径链接 | `docs/cyclaw-agent-interview-drill-v0.1.md:226` 使用指向仓库外本机磁盘的绝对路径链接，换机器即断（原路径已脱敏） | 高 | 修复：改为相对链接并指向新定位文档 |
 | 3.7 | 文档无状态标记 | 13 份文档均无「现行 / 归档」状态与最后核对日期 | 中 | 修复：统一状态头 |
 | 3.8 | 文档入口缺失 | `docs/` 无导航页，读者无法判断哪份权威 | 中 | 修复：新增 `docs/README.md` |
 

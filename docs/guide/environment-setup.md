@@ -12,11 +12,13 @@ cyClaw 当前技术路线：
 
 ```text
 Rust Core First
-Rust CLI
-Tauri + React Desktop
-Markdown + SQLite + JSONL
+Rust CLI as debug/automation entry
+Markdown + SQLite + JSONL storage
 Git Diff + Rule Engine + LLM Hybrid Analysis
-MCP Server
+MCP Server as integration layer
+VS Code / Cursor + IntelliJ IDEA plugins
+Skills / Hooks
+Tauri + React Desktop（后置，当前未实现）
 ```
 
 ## 2. 当前机器环境
@@ -47,10 +49,9 @@ stable-x86_64-pc-windows-msvc
 
 用于：
 
-- 编译 Rust CLI。
-- 编译 Rust core。
-- 后续编译 Tauri 后端。
-- 后续实现 MCP Server。
+- 编译 Rust CLI 与 Rust core。
+- 编译已实现的 MCP Server。
+- Tauri 桌面端为后置设计，当前无需编译。
 
 ### 3.2 Visual Studio Build Tools
 
