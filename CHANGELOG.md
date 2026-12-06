@@ -10,9 +10,19 @@
 - 修复 `release.yml`：`workflow_dispatch` 的 tag 输入现用于所有 checkout，避免构建默认分支却发布到指定 tag；调换 `vscode` job 中 pnpm 与 setup-node 的顺序。
 - 发布前新增 `verify` 门禁（Rust 测试/静态检查 + 前端 check/lint/test/compile），CI 增加 `v*` tag 触发，发布流程不再绕过测试。
 - 补齐 MCP 工具清单遗漏的 `list_tasks`，新增 `scripts/check-mcp-tools-doc.ps1` 核对脚本。
+- MCP stdio 写端改为规范要求的换行分隔 JSON，读端保留 Content-Length 兼容；VS Code 与 IDEA 插件改为按行解析，修复含中文多帧被按字节切分导致的解析失败。
+- 修复项目锁 TOCTOU：空锁文件在写入宽限期内不再判陈旧，Drop 仅在 nonce 匹配时删除，进程状态不可判定时保守视为存活；并发应用回归测试扩展到 200 轮。
+- `task_id` / 文档 `patch_id` 全链路标识符校验，MCP schema 补 `pattern` / `maxLength`；文档目标路径改为 canonicalize + 组件级 `..` 判断，合法双点文件名不再被误拒。
+- 事件日志追加加锁并报告坏行号；文档 Patch 增加事务日志与原子写，MCP 启动时恢复；task / 对账 / 草稿 / 配置写入统一使用公共 `atomic_write`。
+- 证据校验覆盖 `evidence` 全集；脱敏支持中文键名、裸凭据与 YAML 多行值；文档草稿 ID 纳入时间戳与内容摘要，显式操作路径也执行去重。
 
 ### 变更
 
+- **行为变更 · MCP 帧格式**：写端改为换行分隔 JSON；读端同时接受旧式 Content-Length 帧，既有客户端无需立即迁移。
+- **行为变更 · `allow_network`**：模型调用现在要求 `allow_model_call` 与 `allow_network` 同时开启；此前该开关仅显示不生效。
+- **行为变更 · 指纹**：新草稿使用 SHA-256 稳定指纹并写入 `fingerprint_version=1`；存量草稿按 `fingerprint_version=0` 用旧算法校验，不会批量失效。
+- **行为变更 · Token 估算**：统一为 CJK 感知启发式（ASCII ÷4、CJK ×1，含 20% 安全系数），中文估算量级修正；`FactContext` 新增 `requested_budget_tokens` 回传原始请求预算。
+- `config.yaml` 的 `schema_version` / `default_level` / `read_scope` / `denied_paths` 现被解析；`write_scopes: ["."]` 表示项目内全部允许（仍受 `denied_paths` 约束）；`read_scope` 为预留字段，暂不参与判定。
 - 对账口径变更：极性相反的事实优先判为 `Conflict`（推荐 `supersede`），不再被高相似度误判为 `Duplicate` 并推荐 `merge`；报告新增 `polarity_conflict_count` / `truncated` / `total_facts`，历史报告的 duplicate/conflict 计数不再可比。
 - MSRV 由声明值 `1.85` 修正为实测值 `1.88`（1.85/1.86/1.87 均因依赖或 `let_chains` 失败，1.88 通过）。
 - 新增 `rust-toolchain.toml` 固定 1.96.0；CI 增加 MSRV、依赖审计（`rustsec/audit-check`）、Windows 冒烟（`smoke-cli.ps1`、`test-observer-e2e.ps1`）作业；IDEA 的 CI 由 `compileKotlin` 改为 `buildPlugin`。
