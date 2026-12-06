@@ -254,12 +254,12 @@ impl McpServer {
             json!({"name":"get_candidate_detail","description":"按 ID 读取候选知识、证据和已有草稿。","inputSchema":object_schema(vec![("candidate_id",json!({"type":"string"}))])}),
             json!({"name":"preview_document_patch","description":"为候选生成或读取文档草稿，支持 create/update/merge/supersede/delete，不修改目标文档。","inputSchema":object_schema(vec![("candidate_id",json!({"type":"string"})),("operation",json!({"type":"string","enum":["create","update","merge","supersede","delete"]})),("selector",json!({"type":"string","description":"Markdown 章节标题或 candidate:<ID>"})),("source_selectors",json!({"type":"array","items":{"type":"string"}})),("replacement_content",json!({"type":"string"})),("delete_target_document",json!({"type":"boolean"}))])}),
             json!({"name":"review_candidate","description":"接受或忽略候选；接受时可用五种知识操作生成草稿。","inputSchema":object_schema(vec![("candidate_id",json!({"type":"string"})),("action",json!({"type":"string","enum":["accept","ignore"]})),("generate_draft",json!({"type":"boolean"})),("operation",json!({"type":"string","enum":["create","update","merge","supersede","delete"]})),("selector",json!({"type":"string"})),("source_selectors",json!({"type":"array","items":{"type":"string"}})),("replacement_content",json!({"type":"string"})),("delete_target_document",json!({"type":"boolean"}))])}),
-            json!({"name":"apply_document_patch","description":"应用指定文档草稿，受文档写入权限约束。","inputSchema":object_schema(vec![("patch_id",json!({"type":"string"}))])}),
-            json!({"name":"revert_document_patch","description":"撤销已应用的文档草稿，恢复原始内容。","inputSchema":object_schema(vec![("patch_id",json!({"type":"string"}))])}),
+            json!({"name":"apply_document_patch","description":"应用指定文档草稿，受文档写入权限约束。","inputSchema":object_schema(vec![("patch_id",json!({"type":"string","pattern":"^patch_[A-Za-z0-9_-]{1,122}$","maxLength":128}))])}),
+            json!({"name":"revert_document_patch","description":"撤销已应用的文档草稿，恢复原始内容。","inputSchema":object_schema(vec![("patch_id",json!({"type":"string","pattern":"^patch_[A-Za-z0-9_-]{1,122}$","maxLength":128}))])}),
             json!({"name":"list_fact_patches","description":"分页列出结构化事实治理草稿，可按状态和操作过滤。","inputSchema":object_schema(vec![("status",json!({"type":"string","enum":["pending","applying","applied","reverting","reverted"]})),("operation",json!({"type":"string","enum":["create","update","merge","supersede","delete"]})),("offset",json!({"type":"integer","minimum":0})),("limit",json!({"type":"integer","minimum":1,"maximum":200}))])}),
             json!({"name":"preview_fact_patch","description":"预览结构化事实的 create/update/merge/supersede/delete 操作，生成可审计且可撤销的草稿，不修改 Fact Ledger。","inputSchema":object_schema_with_required(vec![("operation",json!({"type":"string","enum":["create","update","merge","supersede","delete"]})),("target_fact_id",json!({"type":"string"})),("source_fact_ids",json!({"type":"array","items":{"type":"string"}})),("fact",json!({"type":"object","description":"create、update、supersede 的完整事实快照；merge 时可选，用于更新主事实。"}))], &["operation"])}),
-            json!({"name":"apply_fact_patch","description":"应用指定事实治理草稿，应用前校验事实预览指纹。","inputSchema":object_schema_with_required(vec![("patch_id",json!({"type":"string"}))], &["patch_id"])}),
-            json!({"name":"revert_fact_patch","description":"撤销指定已应用事实草稿；仅在应用后事实未变化时执行。","inputSchema":object_schema_with_required(vec![("patch_id",json!({"type":"string"}))], &["patch_id"])}),
+            json!({"name":"apply_fact_patch","description":"应用指定事实治理草稿，应用前校验事实预览指纹。","inputSchema":object_schema_with_required(vec![("patch_id",json!({"type":"string","pattern":"^fact_patch_[A-Za-z0-9_-]{1,117}$","maxLength":128}))], &["patch_id"])}),
+            json!({"name":"revert_fact_patch","description":"撤销指定已应用事实草稿；仅在应用后事实未变化时执行。","inputSchema":object_schema_with_required(vec![("patch_id",json!({"type":"string","pattern":"^fact_patch_[A-Za-z0-9_-]{1,117}$","maxLength":128}))], &["patch_id"])}),
             json!({"name":"verify_fact_evidence","description":"验证结构化事实证据并追加独立验证账本，不修改 Fact Ledger。","inputSchema":object_schema_with_required(vec![("fact_id",json!({"type":"string"}))], &["fact_id"])}),
             json!({"name":"list_evidence_verifications","description":"分页读取独立事实证据验证记录，并返回总数和账本损坏诊断。","inputSchema":object_schema(vec![("fact_id",json!({"type":"string"})),("offset",json!({"type":"integer","minimum":0})),("limit",json!({"type":"integer","minimum":1,"maximum":200}))])}),
             json!({"name":"list_fact_transactions","description":"只读诊断待恢复的 Fact Patch 事务，不修改账本。","inputSchema":object_schema(vec![])}),
@@ -273,14 +273,14 @@ impl McpServer {
             json!({"name":"doctor","description":"诊断 Git、配置、模型、权限、知识目录和文档写入状态。","inputSchema":object_schema(vec![])}),
             json!({"name":"begin_task","description":"按 session 开始一个项目任务，并返回首个带证据的上下文包。","inputSchema":object_schema(vec![("title",json!({"type":"string"})),("objective",json!({"type":"string"})),("session_id",json!({"type":"string","maxLength":128})),("related_files",json!({"type":"array","items":{"type":"string"}})),("context_budget_tokens",json!({"type":"integer","minimum":256,"maximum":16000}))])}),
             json!({"name":"get_active_task","description":"按 session 读取当前活动任务；没有活动任务时返回 null。","inputSchema":object_schema(vec![("session_id",json!({"type":"string","maxLength":128}))])}),
-            json!({"name":"get_task_context","description":"按 session、查询和预算编译项目级最小上下文包。","inputSchema":object_schema(vec![("task_id",json!({"type":"string"})),("session_id",json!({"type":"string","maxLength":128})),("query",json!({"type":"string"})),("budget_tokens",json!({"type":"integer","minimum":256,"maximum":16000})),("limit",json!({"type":"integer","minimum":1,"maximum":50}))])}),
+            json!({"name":"get_task_context","description":"按 session、查询和预算编译项目级最小上下文包。","inputSchema":object_schema(vec![("task_id",json!({"type":"string","pattern":"^task-[A-Za-z0-9_-]{1,123}$","maxLength":128})),("session_id",json!({"type":"string","maxLength":128})),("query",json!({"type":"string"})),("budget_tokens",json!({"type":"integer","minimum":256,"maximum":16000})),("limit",json!({"type":"integer","minimum":1,"maximum":50}))])}),
             json!({"name":"get_observer_health","description":"读取独立 Observer 的最近成功时间、错误和状态文件健康状态。","inputSchema":object_schema(vec![])}),
-            json!({"name":"record_decision","description":"把任务中的关键决策写入任务记录和结构化 Fact Ledger。","inputSchema":object_schema(vec![("task_id",json!({"type":"string"})),("session_id",json!({"type":"string","maxLength":128})),("statement",json!({"type":"string"})),("rationale",json!({"type":"string"})),("evidence",json!({"type":"array","items":{"type":"string"}})),("confidence",json!({"type":"integer","minimum":0,"maximum":100}))])}),
-            json!({"name":"record_failed_approach","description":"记录尝试过但失败的方案、原因和证据，供后续会话避免重复。","inputSchema":object_schema(vec![("task_id",json!({"type":"string"})),("session_id",json!({"type":"string","maxLength":128})),("approach",json!({"type":"string"})),("reason",json!({"type":"string"})),("evidence",json!({"type":"array","items":{"type":"string"}}))])}),
-            json!({"name":"checkpoint_task","description":"按 session 记录长任务检查点、当前结论和相关文件。","inputSchema":object_schema(vec![("task_id",json!({"type":"string"})),("session_id",json!({"type":"string","maxLength":128})),("summary",json!({"type":"string"})),("related_files",json!({"type":"array","items":{"type":"string"}}))])}),
-            json!({"name":"set_task_phase","description":"切换当前任务阶段。","inputSchema":object_schema_with_required(vec![("task_id",json!({"type":"string"})),("session_id",json!({"type":"string","maxLength":128})),("phase",json!({"type":"string","enum":["investigate","design","implement","verify","handoff"]}))], &["phase"])}),
-            json!({"name":"reconcile_project_knowledge","description":"检测结构化事实中的重复、冲突、证据漂移和失效，并推荐 merge/supersede/update/delete。","inputSchema":object_schema(vec![("task_id",json!({"type":"string"})),("session_id",json!({"type":"string","maxLength":128}))])}),
-            json!({"name":"close_task","description":"按 session 关闭当前任务，可同时执行知识对账并返回交接信息。","inputSchema":object_schema(vec![("task_id",json!({"type":"string"})),("session_id",json!({"type":"string","maxLength":128})),("summary",json!({"type":"string"})),("reconcile",json!({"type":"boolean"}))])}),
+            json!({"name":"record_decision","description":"把任务中的关键决策写入任务记录和结构化 Fact Ledger。","inputSchema":object_schema(vec![("task_id",json!({"type":"string","pattern":"^task-[A-Za-z0-9_-]{1,123}$","maxLength":128})),("session_id",json!({"type":"string","maxLength":128})),("statement",json!({"type":"string"})),("rationale",json!({"type":"string"})),("evidence",json!({"type":"array","items":{"type":"string"}})),("confidence",json!({"type":"integer","minimum":0,"maximum":100}))])}),
+            json!({"name":"record_failed_approach","description":"记录尝试过但失败的方案、原因和证据，供后续会话避免重复。","inputSchema":object_schema(vec![("task_id",json!({"type":"string","pattern":"^task-[A-Za-z0-9_-]{1,123}$","maxLength":128})),("session_id",json!({"type":"string","maxLength":128})),("approach",json!({"type":"string"})),("reason",json!({"type":"string"})),("evidence",json!({"type":"array","items":{"type":"string"}}))])}),
+            json!({"name":"checkpoint_task","description":"按 session 记录长任务检查点、当前结论和相关文件。","inputSchema":object_schema(vec![("task_id",json!({"type":"string","pattern":"^task-[A-Za-z0-9_-]{1,123}$","maxLength":128})),("session_id",json!({"type":"string","maxLength":128})),("summary",json!({"type":"string"})),("related_files",json!({"type":"array","items":{"type":"string"}}))])}),
+            json!({"name":"set_task_phase","description":"切换当前任务阶段。","inputSchema":object_schema_with_required(vec![("task_id",json!({"type":"string","pattern":"^task-[A-Za-z0-9_-]{1,123}$","maxLength":128})),("session_id",json!({"type":"string","maxLength":128})),("phase",json!({"type":"string","enum":["investigate","design","implement","verify","handoff"]}))], &["phase"])}),
+            json!({"name":"reconcile_project_knowledge","description":"检测结构化事实中的重复、冲突、证据漂移和失效，并推荐 merge/supersede/update/delete。","inputSchema":object_schema(vec![("task_id",json!({"type":"string","pattern":"^task-[A-Za-z0-9_-]{1,123}$","maxLength":128})),("session_id",json!({"type":"string","maxLength":128}))])}),
+            json!({"name":"close_task","description":"按 session 关闭当前任务，可同时执行知识对账并返回交接信息。","inputSchema":object_schema(vec![("task_id",json!({"type":"string","pattern":"^task-[A-Za-z0-9_-]{1,123}$","maxLength":128})),("session_id",json!({"type":"string","maxLength":128})),("summary",json!({"type":"string"})),("reconcile",json!({"type":"boolean"}))])}),
             json!({"name":"list_project_facts","description":"读取结构化项目事实，可按状态限制数量。","inputSchema":object_schema(vec![("limit",json!({"type":"integer","minimum":1,"maximum":200}))])}),
             json!({"name":"list_tasks","description":"读取最近项目任务记录。","inputSchema":object_schema(vec![("limit",json!({"type":"integer","minimum":1,"maximum":100}))])}),
             json!({"name":"get_latest_reconciliation","description":"读取最近一次知识对账报告。","inputSchema":object_schema(vec![])}),
@@ -2054,6 +2054,38 @@ mod tests {
             vec!["target_fact_id", "statement"]
         );
         assert_eq!(required("delete_fact"), vec!["target_fact_id"]);
+    }
+
+    #[test]
+    fn identifier_schemas_declare_pattern_and_max_length() {
+        let temp = tempfile::tempdir().unwrap();
+        let server = McpServer::new(temp.path().to_path_buf());
+        let mut checked = 0;
+
+        for tool in server.tools() {
+            let Some(properties) = tool["inputSchema"]["properties"].as_object() else {
+                continue;
+            };
+            for (name, schema) in properties {
+                if name == "task_id" || name == "patch_id" {
+                    assert!(
+                        schema["pattern"]
+                            .as_str()
+                            .is_some_and(|pattern| !pattern.is_empty()),
+                        "{} 的 {} 缺少 pattern",
+                        tool["name"],
+                        name
+                    );
+                    assert_eq!(schema["maxLength"], 128);
+                    checked += 1;
+                }
+            }
+        }
+        assert!(
+            checked >= 10,
+            "应覆盖全部 task_id/patch_id 参数，实际 {}",
+            checked
+        );
     }
 
     fn framed(value: Value) -> String {

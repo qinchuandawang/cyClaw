@@ -1,6 +1,6 @@
 use std::collections::{BTreeSet, HashSet};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context, Result};
@@ -888,9 +888,24 @@ pub fn list_document_patches(project_root: PathBuf) -> Result<Vec<DocumentPatch>
     Ok(patches)
 }
 
+/// 文档草稿 ID 形如 `patch_<candidate>_<hex>`，只接受安全字符集，防止路径穿越。
+fn validate_document_patch_id(patch_id: &str) -> Result<()> {
+    if patch_id.is_empty()
+        || patch_id.len() > 128
+        || !patch_id.starts_with("patch_")
+        || !patch_id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+    {
+        anyhow::bail!("文档草稿 ID 格式无效");
+    }
+    Ok(())
+}
+
 pub fn apply_document_patch(project_root: PathBuf, patch_id: &str) -> Result<ApplyPatchResult> {
     ensure_directory(&project_root)?;
     let _lock = acquire_lock(&project_root, "docs", Duration::from_secs(5))?;
+    validate_document_patch_id(patch_id)?;
 
     let patch_path = doc_patches_dir(&project_root).join(format!("{}.json", patch_id));
     let content = fs::read_to_string(&patch_path)
@@ -962,6 +977,7 @@ pub fn apply_document_patch(project_root: PathBuf, patch_id: &str) -> Result<App
 pub fn revert_document_patch(project_root: PathBuf, patch_id: &str) -> Result<ApplyPatchResult> {
     ensure_directory(&project_root)?;
     let _lock = acquire_lock(&project_root, "docs", Duration::from_secs(5))?;
+    validate_document_patch_id(patch_id)?;
     let patch_path = doc_patches_dir(&project_root).join(format!("{}.json", patch_id));
     let content = fs::read_to_string(&patch_path)
         .with_context(|| format!("无法读取文档草稿: {}", patch_path.display()))?;
@@ -1848,11 +1864,59 @@ fn suggested_next_steps(status: &ProjectStatus) -> Vec<String> {
 fn safe_target_doc_path(project_root: &Path, target_doc: &str) -> Result<PathBuf> {
     let normalized = target_doc.replace('\\', "/");
     let allowed = normalized.starts_with("docs/") || normalized.starts_with(".cyclaw/");
-    if !allowed || normalized.contains("..") {
+    if !allowed {
         anyhow::bail!("不允许写入目标文档路径: {}", target_doc);
     }
 
-    Ok(project_root.join(normalized))
+    let relative = Path::new(&normalized)
+        .components()
+        .filter(|component| !matches!(component, Component::CurDir))
+        .collect::<PathBuf>();
+    if relative
+        .components()
+        .any(|component| matches!(component, Component::ParentDir | Component::RootDir))
+        || normalized.contains('\0')
+    {
+        anyhow::bail!("不允许写入目标文档路径: {}", target_doc);
+    }
+
+    let root = project_root
+        .canonicalize()
+        .with_context(|| format!("无法解析项目根目录: {}", project_root.display()))?;
+    let candidate = root.join(relative);
+
+    // 解析最深已存在祖先（含符号链接），再拼回尚不存在的路径组件。
+    let mut ancestor = candidate.as_path();
+    let mut missing: Vec<std::ffi::OsString> = Vec::new();
+    loop {
+        if ancestor.exists() {
+            break;
+        }
+        let name = ancestor
+            .file_name()
+            .with_context(|| format!("不允许写入目标文档路径: {}", target_doc))?;
+        missing.push(name.to_os_string());
+        ancestor = ancestor
+            .parent()
+            .with_context(|| format!("不允许写入目标文档路径: {}", target_doc))?;
+    }
+    let mut resolved = ancestor
+        .canonicalize()
+        .with_context(|| format!("无法解析目标文档目录: {}", target_doc))?;
+    for name in missing.iter().rev() {
+        resolved.push(name);
+    }
+    if fs::symlink_metadata(&resolved).is_ok_and(|metadata| metadata.file_type().is_symlink())
+        || resolved.exists()
+    {
+        resolved = resolved
+            .canonicalize()
+            .with_context(|| format!("无法解析目标文档: {}", target_doc))?;
+    }
+    if !resolved.starts_with(&root) {
+        anyhow::bail!("不允许写入目标文档路径（越出项目边界）: {}", target_doc);
+    }
+    Ok(resolved)
 }
 
 fn render_new_doc_template(target_doc: &str) -> String {
@@ -2077,6 +2141,51 @@ fn estimate_context_tokens(value: &str) -> usize {
 mod tests {
     use super::*;
     use std::process::Command;
+
+    #[test]
+    fn document_patch_id_rejects_traversal() {
+        let temp = tempfile::tempdir().unwrap();
+        for invalid in ["", "../../x", "C:/x", "foo", "patch_../x", "patch_a b"] {
+            assert!(
+                validate_document_patch_id(invalid).is_err(),
+                "必须拒绝: {}",
+                invalid
+            );
+            assert!(
+                apply_document_patch(temp.path().to_path_buf(), invalid).is_err(),
+                "MCP 入口必须拒绝: {}",
+                invalid
+            );
+        }
+        assert!(validate_document_patch_id("patch_kc_001_1a2b3c4d").is_ok());
+    }
+
+    #[test]
+    fn safe_target_doc_path_rejects_traversal_and_accepts_double_dots_in_name() {
+        let temp = tempfile::tempdir().unwrap();
+        fs::create_dir_all(temp.path().join("docs")).unwrap();
+        let root = temp.path().canonicalize().unwrap();
+
+        let legal = safe_target_doc_path(temp.path(), "docs/v1..2.md").unwrap();
+        assert!(legal.starts_with(&root));
+        assert!(legal.ends_with("v1..2.md"));
+
+        for malicious in [
+            "../docs/a.md",
+            "docs/../a.md",
+            "/etc/passwd",
+            "C:/Windows/x.md",
+        ] {
+            let error = safe_target_doc_path(temp.path(), malicious).unwrap_err();
+            assert!(
+                !error
+                    .to_string()
+                    .contains(temp.path().to_str().unwrap_or("_")),
+                "错误信息不得泄露解析后的绝对路径: {}",
+                error
+            );
+        }
+    }
 
     #[test]
     fn default_policy_is_local_first() {

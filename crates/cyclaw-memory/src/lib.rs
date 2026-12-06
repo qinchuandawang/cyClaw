@@ -2309,6 +2309,10 @@ fn validate_patch_identifier(value: &str) -> Result<()> {
     validate_identifier(value, Some("fact_patch_"), "Fact Patch")
 }
 
+fn validate_task_identifier(value: &str) -> Result<()> {
+    validate_identifier(value, Some("task-"), "Task")
+}
+
 fn validate_identifier(value: &str, prefix: Option<&str>, label: &str) -> Result<()> {
     if value.is_empty() || value.len() > MAX_IDENTIFIER_BYTES {
         anyhow::bail!(
@@ -2441,6 +2445,7 @@ fn resolve_task_id_for_session(
     session_id: Option<&str>,
 ) -> Result<String> {
     if let Some(id) = task_id {
+        validate_task_identifier(id)?;
         return Ok(id.to_string());
     }
     read_active_task_id_for_session(project_root, session_id)?
@@ -2511,6 +2516,7 @@ fn write_active_task_id(
     session_id: Option<&str>,
     task_id: &str,
 ) -> Result<()> {
+    validate_task_identifier(task_id)?;
     let path = active_task_path_for_session(project_root, session_id);
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
@@ -2520,13 +2526,14 @@ fn write_active_task_id(
 }
 
 fn read_task(project_root: &Path, task_id: &str) -> Result<TaskRecord> {
+    validate_task_identifier(task_id)?;
     let path = task_path(project_root, task_id);
-    let content = fs::read_to_string(&path)
-        .with_context(|| format!("无法读取任务记录: {}", path.display()))?;
+    let content = fs::read_to_string(&path)?;
     Ok(serde_json::from_str(&content)?)
 }
 
 fn write_task(project_root: &Path, task: &TaskRecord) -> Result<()> {
+    validate_task_identifier(&task.id)?;
     fs::write(
         task_path(project_root, &task.id),
         serde_json::to_string_pretty(task)?,
@@ -4005,6 +4012,34 @@ mod tests {
         let error = query_evidence_verifications(temp.path(), None, 0, 20).unwrap_err();
         assert!(error.to_string().contains("账本损坏"));
         assert!(error.to_string().contains(":1:"));
+    }
+
+    #[test]
+    fn task_identifier_rejects_path_traversal_without_leaking_path() {
+        let temp = tempfile::tempdir().unwrap();
+        let too_long = format!("task-{}", "a".repeat(200));
+        for malicious in [
+            "../../../etc/passwd",
+            "C:/Windows/win.ini",
+            "/etc/passwd",
+            "task-abc/../../x",
+            "task-a b",
+            too_long.as_str(),
+        ] {
+            let error = get_task(temp.path(), malicious).unwrap_err();
+            let message = error.to_string();
+            assert!(message.contains("Task ID"), "{}", message);
+            assert!(
+                !message.contains("etc/passwd") && !message.contains("Windows/win.ini"),
+                "错误信息泄露路径: {}",
+                message
+            );
+            assert!(
+                resolve_task_id_for_session(temp.path(), Some(malicious), None).is_err(),
+                "session 路径也必须拒绝: {}",
+                malicious
+            );
+        }
     }
 
     #[test]
