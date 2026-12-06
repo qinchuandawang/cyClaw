@@ -1,6 +1,7 @@
 # cyClaw Agent 开发面试拷打与参考答案
 
-> 适用对象：cyClaw v0.1.6。本文用于模拟大厂 Agent 开发岗位的项目面试，而不是产品宣传稿。
+> 状态：现行（求职资产，非产品文档）。最后核对：2026-12-06。
+> 适用对象：cyClaw v0.2.0。本文用于模拟大厂 Agent 开发岗位的项目面试，而不是产品宣传稿。
 >
 > 使用原则：每个答案均区分“已实现”“局限”和“下一步”。被追问时先讲可被代码和测试证明的事实，再说明边界，不能把设计愿景说成线上能力。
 
@@ -51,7 +52,7 @@
 
 它解决的是“项目知识长期失真”而不是“单次代码任务不会做”。Coding Agent 已擅长理解需求、改代码、跑命令、补文档，但它们的会话上下文、各次任务结论和人工修改之间天然断裂。cyClaw 的独立进程持续从项目状态采集证据，并以候选、事实、对账和 Patch 把知识纳入治理。
 
-**代码依据：** `observe_project_once` 在启动时读取持久化状态并执行观察；CLI 的 `observer run` 持续触发观察。MCP 只是查询和受控治理入口，不是事件源。[`crates/cyclaw-core/src/lib.rs`](/D:/Git/Job%20Search%20Preparation/cyClaw/crates/cyclaw-core/src/lib.rs:1378) [`crates/cyclaw-cli/src/main.rs`](/D:/Git/Job%20Search%20Preparation/cyClaw/crates/cyclaw-cli/src/main.rs:873)
+**代码依据：** `observe_project_once` 在启动时读取持久化状态并执行观察；CLI 的 `observer run` 持续触发观察。MCP 只是查询和受控治理入口，不是事件源。[`crates/cyclaw-core/src/lib.rs`](../../crates/cyclaw-core/src/lib.rs#L1378) [`crates/cyclaw-cli/src/main.rs`](../../crates/cyclaw-cli/src/main.rs#L873)
 
 **拷打追问：** “如果 Codex 自己也能写文档，你不就鸡肋了吗？”
 
@@ -80,7 +81,7 @@
 
 **参考回答：** 选择 Rust 是为本地常驻观察器服务：单二进制分发、较低空闲资源、跨平台文件系统与进程控制、类型化的错误处理。它不是因为 Rust 自动解决一致性问题；一致性仍来自锁、事务文件、状态机、哈希与恢复流程。Rust 的所有权主要降低共享可变状态和内存生命周期错误的风险，不能替代产品层的并发协议。
 
-**追问应答：** 工作区声明 Rust 1.85、edition 2024；应实际执行 `cargo clippy`、审查 `unsafe` 使用，而不要只说“内存安全”。本项目不应在未审计前宣称“零 unsafe”或“文件操作绝对原子”。[`Cargo.toml`](/D:/Git/Job%20Search%20Preparation/cyClaw/Cargo.toml:1)
+**追问应答：** 工作区声明 Rust 1.85、edition 2024；应实际执行 `cargo clippy`、审查 `unsafe` 使用，而不要只说“内存安全”。本项目不应在未审计前宣称“零 unsafe”或“文件操作绝对原子”。[`Cargo.toml`](../../Cargo.toml#L1)
 
 ### Q5：与通用 Memory/RAG 产品相比，差异和劣势是什么？
 
@@ -107,7 +108,7 @@
 
 **参考回答：** 这些字段对应不同粒度的可验证性：路径定位载体，符号和行范围缩小解释范围，内容哈希检测证据内容是否变化，Git 提交帮助回溯产生时的代码版本。验证不是“相信历史记录”，而是重新读取当前证据并生成验证结果。文件删除、哈希不一致或无法读取应当成为漂移/失效信号，而不是静默继续召回。
 
-**代码依据：** `FactEvidence` 与 `FactEvidenceVerification` 是独立结构，`verify_evidence` 被事实验证流程调用。[`crates/cyclaw-memory/src/lib.rs`](/D:/Git/Job%20Search%20Preparation/cyClaw/crates/cyclaw-memory/src/lib.rs:195) [`crates/cyclaw-memory/src/lib.rs`](/D:/Git/Job%20Search%20Preparation/cyClaw/crates/cyclaw-memory/src/lib.rs:1028)
+**代码依据：** `FactEvidence` 与 `FactEvidenceVerification` 是独立结构，`verify_evidence` 被事实验证流程调用。[`crates/cyclaw-memory/src/lib.rs`](../../crates/cyclaw-memory/src/lib.rs#L195) [`crates/cyclaw-memory/src/lib.rs`](../../crates/cyclaw-memory/src/lib.rs#L1028)
 
 **边界：** 证据哈希证明“内容变了”，不自动证明“事实一定错了”。例如重构行号但语义未变，仍需要对账或人工判断。
 
@@ -115,7 +116,7 @@
 
 **参考回答：** `begin_task` 建立任务，`get_task_context` 按查询编译事实、文档检索结果与候选；结果返回预算、估算 Token 和 `truncated`。实现会把约 60% 的预算优先给结构化事实，其余分配给文档和候选，并在达到预算时截断。
 
-**关键澄清：** 60% 是当前工程默认值，不是经过消融实验得出的普适最优值。面试中应说它是可配置启发式；后续按任务类型和离线评测校准，而不是把经验数字包装成科学结论。[`crates/cyclaw-core/src/lib.rs`](/D:/Git/Job%20Search%20Preparation/cyClaw/crates/cyclaw-core/src/lib.rs:1162)
+**关键澄清：** 60% 是当前工程默认值，不是经过消融实验得出的普适最优值。面试中应说它是可配置启发式；后续按任务类型和离线评测校准，而不是把经验数字包装成科学结论。[`crates/cyclaw-core/src/lib.rs`](../../crates/cyclaw-core/src/lib.rs#L1162)
 
 ### Q9：为什么不把整个仓库塞给模型？与 RAG 的区别是什么？
 
@@ -145,7 +146,7 @@
 
 **参考回答：** 数据面不经过 MCP：`cyclaw observer run` 直接启动，先执行一次 `observe_project_once` 做启动补偿，再监听文件系统。每次事件只作为唤醒信号，实际是否产生变化由上次持久化快照与当前 Git 状态比较决定。Observer 还会识别约定测试/构建报告中的失败内容，并将其记录为执行事件和候选知识。
 
-**可验证路径：** [`crates/cyclaw-cli/src/main.rs`](/D:/Git/Job%20Search%20Preparation/cyClaw/crates/cyclaw-cli/src/main.rs:873) [`crates/cyclaw-core/src/lib.rs`](/D:/Git/Job%20Search%20Preparation/cyClaw/crates/cyclaw-core/src/lib.rs:595) [`scripts/test-observer-e2e.ps1`](/D:/Git/Job%20Search%20Preparation/cyClaw/scripts/test-observer-e2e.ps1:1)
+**可验证路径：** [`crates/cyclaw-cli/src/main.rs`](../../crates/cyclaw-cli/src/main.rs#L873) [`crates/cyclaw-core/src/lib.rs`](../../crates/cyclaw-core/src/lib.rs#L595) [`scripts/test-observer-e2e.ps1`](../../scripts/test-observer-e2e.ps1#L1)
 
 ### Q14：为什么文件事件驱动，而不是每三秒全量轮询？事件丢了怎么办？
 
@@ -157,7 +158,7 @@
 
 **参考回答：** 变更雷达在快照与分析阶段排除 `.cyclaw/`，并排除 `target/`、`node_modules/`、`build/`、`dist/`、`.gradle/` 等生成目录。这样 Observer 生成索引、候选和测试构建产物不会反过来被当成用户源码变化。
 
-**真实复盘：** E2E 曾暴露构建报告位于 `target` 时被纳入 Git 快照、导致重复 tick。修复是在变更雷达统一过滤生成目录，并用“修改依赖、写入失败报告、重启后无变化”黑盒流程回归。这比泛泛回答“做了去抖”更有说服力。[`crates/cyclaw-change-radar/src/lib.rs`](/D:/Git/Job%20Search%20Preparation/cyClaw/crates/cyclaw-change-radar/src/lib.rs:1)
+**真实复盘：** E2E 曾暴露构建报告位于 `target` 时被纳入 Git 快照、导致重复 tick。修复是在变更雷达统一过滤生成目录，并用“修改依赖、写入失败报告、重启后无变化”黑盒流程回归。这比泛泛回答“做了去抖”更有说服力。[`crates/cyclaw-change-radar/src/lib.rs`](../../crates/cyclaw-change-radar/src/lib.rs#L1)
 
 ### Q16：测试/构建报告是怎么发现的？文本匹配会不会误报？
 
@@ -193,7 +194,7 @@
 
 **参考回答：** 需要分开讲“文件完整性”和“语义冲突”。项目级锁用来串行化本地写操作；Fact Patch 用 `Pending -> Applying -> Applied` 或撤销状态机，并在操作前恢复遗留事务。Patch 保存操作前快照和目标指纹，应用/撤销时发现目标已经被他人改动会拒绝覆盖，避免静默丢数据。
 
-**代码依据：** [`crates/cyclaw-memory/src/lib.rs`](/D:/Git/Job%20Search%20Preparation/cyClaw/crates/cyclaw-memory/src/lib.rs:1375) [`crates/cyclaw-memory/src/lib.rs`](/D:/Git/Job%20Search%20Preparation/cyClaw/crates/cyclaw-memory/src/lib.rs:1474)
+**代码依据：** [`crates/cyclaw-memory/src/lib.rs`](../../crates/cyclaw-memory/src/lib.rs#L1375) [`crates/cyclaw-memory/src/lib.rs`](../../crates/cyclaw-memory/src/lib.rs#L1474)
 
 **边界：** 本地锁和 JSON 文件事务不是分布式共识。跨机器、共享网络盘、千级 Agent 需要中心化事件账本、乐观版本号、租约和服务端幂等键。
 
@@ -205,7 +206,7 @@
 
 ### Q22：审计记录什么？能防篡改吗？
 
-**参考回答：** Patch 本身包含创建、应用、撤销等审计事件，项目还有追加事件日志记录项目扫描、候选、Patch 等关键动作，因此可以回答“某个 Patch 在什么时候从什么状态变成什么状态”。[`crates/cyclaw-events/src/lib.rs`](/D:/Git/Job%20Search%20Preparation/cyClaw/crates/cyclaw-events/src/lib.rs:171)
+**参考回答：** Patch 本身包含创建、应用、撤销等审计事件，项目还有追加事件日志记录项目扫描、候选、Patch 等关键动作，因此可以回答“某个 Patch 在什么时候从什么状态变成什么状态”。[`crates/cyclaw-events/src/lib.rs`](../../crates/cyclaw-events/src/lib.rs#L171)
 
 **边界：** 本地 JSONL 是可追溯日志，不是防篡改审计。拥有项目目录写权限的人可以改它。若要满足安全审计，应引入 hash chain、签名、远端只追加存储和身份绑定。
 
@@ -217,13 +218,13 @@
 
 **参考回答：** cyClaw 是本地项目工具，stdio 可以继承宿主 Agent 的进程生命周期和当前工作目录，不暴露本地端口，部署和权限面更小。HTTP/SSE 更适合多客户端、远程服务和长期共享会话，但会带来认证、租户隔离、端口暴露与服务运维问题。
 
-**关键架构点：** MCP 是控制面和读取面，Observer 是独立数据面。即使 MCP 未被任何 Agent 启动，Observer 仍可采集变化；反过来 MCP 只暴露受控工具，而不是任意 Shell 或任意路径写入。[`crates/cyclaw-mcp/src/lib.rs`](/D:/Git/Job%20Search%20Preparation/cyClaw/crates/cyclaw-mcp/src/lib.rs:204)
+**关键架构点：** MCP 是控制面和读取面，Observer 是独立数据面。即使 MCP 未被任何 Agent 启动，Observer 仍可采集变化；反过来 MCP 只暴露受控工具，而不是任意 Shell 或任意路径写入。[`crates/cyclaw-mcp/src/lib.rs`](../../crates/cyclaw-mcp/src/lib.rs#L204)
 
 ### Q24：权限模型怎么划分？为什么不让模型直接写文档？
 
 **参考回答：** 默认以本地知识写入为限，文档应用、模型调用、网络和自动化都需要显式策略。模型输出只可提出候选或草稿，真正应用文档须通过路径守卫、文档写入授权和 Patch 预览/应用流程。这样把“模型建议”与“改变用户项目”隔离。
 
-**需纠正的旧说法：** 当前产品定位已取消 Observer 自动写 docs 的主路径；旧文档中的 `allow_auto_apply_docs` 表述应视为历史设计，不能作为现状宣传。以代码和最新定位文档为准。[`docs/cyclaw-positioning-v0.1.md`](/D:/Git/Job%20Search%20Preparation/cyClaw/docs/cyclaw-positioning-v0.1.md:1)
+**需纠正的旧说法：** 当前产品定位已取消 Observer 自动写 docs 的主路径；旧文档中的 `allow_auto_apply_docs` 表述应视为历史设计，不能作为现状宣传。以代码和最新定位文档为准。[`docs/positioning.md`](../positioning.md)
 
 ### Q25：API Key、配置篡改和 Prompt Injection 怎么处理？
 

@@ -1,4 +1,6 @@
-# cyClaw Agent Runtime 设计 v0.1
+# cyClaw Agent Runtime 设计
+
+> 状态：现行（已移除不存在的自动写文档设计）。最后核对：2026-12-06。
 
 日期：2026-07-09
 
@@ -196,39 +198,13 @@ model_called
 - retention 清理。
 - 结构化模型输出 Schema。
 
-## 8. 自动文档管理权限
+## 8. 文档写入权限（无自动写入）
 
-自动文档管理不是普通的文档写入开关，而是一个单独的高风险授权：
+当前实现中，文档写入受 `allow_docs_apply` 控制，默认 `false`。写入必须显式触发：CLI `cyclaw draft apply <patch-id>` 或 MCP `apply_document_patch`，并经过路径与权限检查。
 
-- `allow_docs_apply=true`：允许应用已确认的文档草稿。
-- `allow_auto_apply_docs=true`：允许 Watch/Agent 自动生成并应用文档草稿。
-- 两项必须同时为 `true`，自动管理才会生效。
-- 默认均为 `false`；关闭时仍会自动收集知识、生成候选和草稿，但不会修改 `docs/`。
-- 自动应用由 Core Watch 和 Agent 共用同一套阈值过滤；启用模型时由 Agent 在结构化审查后应用，避免越过模型结论。
-- 所有自动写入均保留文档草稿状态和事件日志，可通过 Git diff 与 `.cyclaw/events.jsonl` 追溯。
+代码中不存在 `allow_auto_apply_docs` 与 `automation.auto_apply_min_confidence`：`AutomationPolicy` 是空结构体，`set_runtime_strategy` 只接受 `observe` / `review` / `smart`，其描述明确声明「不会自动写入项目文档」。历史设计中的自动写入路径已删除，本文不再将其作为现状描述。
 
-自动写入还必须通过置信度门槛：
-
-- 本地规则初始置信度：高 `90`、中 `75`、低 `55`。
-- `automation.auto_apply_min_confidence` 默认值为 `90`。
-- 启用模型能力时，候选必须经过结构化模型审查。
-- 模型输出 `recommendation=keep` 且置信度达到阈值后，才允许自动生成并应用草稿。
-- 自动流程只应用本轮通过门槛后新生成的草稿，不处理历史待应用草稿。
-
-结构化模型输出：
-
-```json
-{
-  "reviews": [
-    {
-      "candidate_id": "候选 ID",
-      "recommendation": "keep",
-      "confidence": 92,
-      "rationale": "中文审查理由"
-    }
-  ]
-}
-```
+`min_confidence` 属于草稿生成过滤参数，不是自动写入阈值。
 
 ## 8.1 Watch 运行模型
 
@@ -246,11 +222,7 @@ Watch 使用混合检测模型：
 - 超过 8MB 的文件使用大小和修改时间签名，不全量加载进内存。
 - VS Code 未受信任工作区不执行 CLI、MCP 或自动 Watch。
 
-启用命令：
-
-```text
-cyclaw policy enable-auto-docs
-```
+启用命令：`cyclaw observer run --path <项目路径>`（常驻）或 `cyclaw observer run --once`（调试）。
 
 ## 9. 本轮落地状态（2026-07-12）
 
@@ -268,7 +240,6 @@ cyclaw policy enable-auto-docs
 cyclaw policy show
 cyclaw policy enable-model
 cyclaw policy enable-docs-apply
-cyclaw policy set allow_shell --enabled=false
 ```
 
 在本轮继续开发前，剩余工作主要是模型运行时、增量索引、事件覆盖、Agent 记录管理和 IDEA 插件构建验证，具体状态见下节。
@@ -308,7 +279,7 @@ Hook Pipeline：
 - `pre-commit`：只分析 staged 文件，默认提示；严格模式仅按本轮相关高置信度候选阻止提交。
 - Git Hook 支持普通仓库和 worktree；已有非 cyClaw Hook 默认拒绝覆盖，卸载只删除带管理标记的 Hook。
 
-详细配置和后续优先级见 `docs/cyclaw-agent-integrations-v0.1.md`。
+详细配置和后续优先级见 [Agent 集成方案](../guide/agent-integrations.md)。
 
 ## 12. 项目记忆与知识治理（2026-07-19）
 

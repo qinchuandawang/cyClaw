@@ -32,7 +32,7 @@ cd apps/idea
 
 - 一个 Pull Request 只解决一个清晰问题，并补充对应测试或说明无法测试的原因。
 - 不提交 `.cyclaw/`、API Key、真实项目数据、构建产物、VSIX 或本机 IDE 配置。
-- 修改 MCP 工具、权限或自动写入逻辑时，必须说明安全边界和兼容影响。
+- 修改 MCP 工具、权限或文档 Patch 写入逻辑时，必须说明安全边界和兼容影响。
 - 修改 Skills 时，运行 `quick_validate.py` 验证 YAML frontmatter。
 - 文档、错误信息和代码注释使用简体中文；标识符使用英文。
 

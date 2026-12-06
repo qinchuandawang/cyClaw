@@ -1,5 +1,7 @@
 # cyClaw 发布指南
 
+> 状态：现行。最后核对：2026-12-06。主仓库为 GitHub，Gitee 为镜像。
+
 ## 发布前检查
 
 1. 确认根目录 `LICENSE`、`README.md`、`CHANGELOG.md` 和版本号正确。
