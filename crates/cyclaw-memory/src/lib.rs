@@ -4012,39 +4012,42 @@ mod tests {
         use std::sync::{Arc, Barrier};
         use std::thread;
 
-        let temp = tempfile::tempdir().unwrap();
-        seed(&temp, &[fact("one", "旧事实")]);
-        let patch = preview_fact_patch(
-            temp.path(),
-            FactPatchRequest {
-                operation: FactOperation::Update,
-                target_fact_id: Some("one".to_string()),
-                source_fact_ids: Vec::new(),
-                fact: Some(fact("", "新事实")),
-            },
-        )
-        .unwrap();
-        let root = Arc::new(temp.path().to_path_buf());
-        let barrier = Arc::new(Barrier::new(2));
-        let handles = (0..2)
-            .map(|_| {
-                let root = Arc::clone(&root);
-                let barrier = Arc::clone(&barrier);
-                let patch_id = patch.id.clone();
-                thread::spawn(move || {
-                    barrier.wait();
-                    apply_fact_patch(&root, &patch_id)
+        // 200 轮回归：锁 TOCTOU 曾导致偶发双写，单轮运行无法稳定暴露。
+        for round in 0..200 {
+            let temp = tempfile::tempdir().unwrap();
+            seed(&temp, &[fact("one", "旧事实")]);
+            let patch = preview_fact_patch(
+                temp.path(),
+                FactPatchRequest {
+                    operation: FactOperation::Update,
+                    target_fact_id: Some("one".to_string()),
+                    source_fact_ids: Vec::new(),
+                    fact: Some(fact("", "新事实")),
+                },
+            )
+            .unwrap();
+            let root = Arc::new(temp.path().to_path_buf());
+            let barrier = Arc::new(Barrier::new(2));
+            let handles = (0..2)
+                .map(|_| {
+                    let root = Arc::clone(&root);
+                    let barrier = Arc::clone(&barrier);
+                    let patch_id = patch.id.clone();
+                    thread::spawn(move || {
+                        barrier.wait();
+                        apply_fact_patch(&root, &patch_id)
+                    })
                 })
-            })
-            .collect::<Vec<_>>();
-        let success_count = handles
-            .into_iter()
-            .map(|handle| handle.join().unwrap())
-            .filter(Result::is_ok)
-            .count();
+                .collect::<Vec<_>>();
+            let success_count = handles
+                .into_iter()
+                .map(|handle| handle.join().unwrap())
+                .filter(Result::is_ok)
+                .count();
 
-        assert_eq!(success_count, 1);
-        assert_eq!(list_facts(temp.path()).unwrap()[0].statement, "新事实");
+            assert_eq!(success_count, 1, "第 {} 轮并发写入数异常", round);
+            assert_eq!(list_facts(temp.path()).unwrap()[0].statement, "新事实");
+        }
     }
 
     #[test]

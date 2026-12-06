@@ -2,8 +2,9 @@ use std::fs;
 use std::fs::OpenOptions;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -11,15 +12,23 @@ use serde::{Deserialize, Serialize};
 const CYCLE_DIR: &str = ".cyclaw";
 const CONFIG_FILE: &str = "config.yaml";
 const LOCK_DIR: &str = "locks";
+/// create_new 成功后写入 pid 之间存在极短窗口，宽限期内不把空文件判为陈旧。
+const LOCK_WRITE_GRACE: Duration = Duration::from_secs(2);
+static LOCK_NONCE_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// 项目级进程锁，使用独占文件避免 watch、Agent 和插件同时覆盖同一份产物。
+#[derive(Debug)]
 pub struct ProjectLock {
     path: PathBuf,
+    token: String,
 }
 
 impl Drop for ProjectLock {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
+        // 仅在内容仍与获取时一致时删除，避免误删他人重建的锁。
+        if fs::read_to_string(&self.path).is_ok_and(|content| content.trim() == self.token) {
+            let _ = fs::remove_file(&self.path);
+        }
     }
 }
 
@@ -34,8 +43,11 @@ pub fn acquire_lock(project_root: &Path, name: &str, timeout: Duration) -> Resul
         match OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(mut file) => {
                 use std::io::Write;
-                writeln!(file, "{}", std::process::id())?;
-                return Ok(ProjectLock { path });
+                let token = new_lock_token();
+                writeln!(file, "{}", token)?;
+                // 同步落盘，缩小其他线程读到空锁文件的窗口。
+                file.sync_all()?;
+                return Ok(ProjectLock { path, token });
             }
             Err(error)
                 if error.kind() == ErrorKind::AlreadyExists
@@ -66,43 +78,91 @@ pub fn lock_exists(project_root: &Path, name: &str) -> bool {
     path.exists() && !lock_is_stale(&path)
 }
 
+/// 生成带随机 nonce 的锁 token：`<pid>:<时间戳>-<进程内序号>`。
+fn new_lock_token() -> String {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_nanos())
+        .unwrap_or(0);
+    let seq = LOCK_NONCE_SEQ.fetch_add(1, Ordering::Relaxed);
+    format!("{}:{:x}-{:x}", std::process::id(), nanos, seq)
+}
+
 fn lock_is_stale(path: &Path) -> bool {
     let Ok(content) = fs::read_to_string(path) else {
-        return true;
+        // 读取失败时保守视为存活，避免删除他人持有的锁。
+        return false;
     };
-    let Ok(pid) = content.trim().parse::<u32>() else {
-        return true;
+    let Some(pid) = content
+        .trim()
+        .split(':')
+        .next()
+        .and_then(|value| value.trim().parse::<u32>().ok())
+    else {
+        // 空文件或损坏文件：可能正处于 create_new 与写入之间。
+        return match fs::metadata(path).and_then(|metadata| metadata.modified()) {
+            Ok(modified) if modified.elapsed().is_ok_and(|age| age < LOCK_WRITE_GRACE) => false,
+            Ok(_) => {
+                eprintln!(
+                    "cyClaw 锁文件内容损坏且已超过宽限期，判定为陈旧: {}",
+                    path.display()
+                );
+                true
+            }
+            Err(_) => false,
+        };
     };
     if pid == std::process::id() {
         return false;
     }
-    !process_is_running(pid)
+    // 无法判定进程状态时保守视为存活，避免把存活锁误删导致互斥静默失效。
+    !matches!(process_is_running(pid), ProcessState::NotRunning)
 }
 
-fn process_is_running(pid: u32) -> bool {
+enum ProcessState {
+    Running,
+    NotRunning,
+    Unknown,
+}
+
+fn process_is_running(pid: u32) -> ProcessState {
     #[cfg(windows)]
     {
         let filter = format!("PID eq {}", pid);
-        std::process::Command::new("tasklist")
+        match std::process::Command::new("tasklist")
             .args(["/FI", &filter, "/NH"])
             .output()
-            .ok()
-            .is_some_and(|output| {
-                output.status.success()
-                    && String::from_utf8_lossy(&output.stdout).contains(&pid.to_string())
-            })
+        {
+            Ok(output) if output.status.success() => {
+                let pid_text = pid.to_string();
+                let found = String::from_utf8_lossy(&output.stdout).lines().any(|line| {
+                    let mut fields = line.split_whitespace();
+                    fields.next().is_some() && fields.next() == Some(pid_text.as_str())
+                });
+                if found {
+                    ProcessState::Running
+                } else {
+                    ProcessState::NotRunning
+                }
+            }
+            Ok(_) | Err(_) => ProcessState::Unknown,
+        }
     }
     #[cfg(unix)]
     {
-        return std::process::Command::new("kill")
+        match std::process::Command::new("kill")
             .args(["-0", &pid.to_string()])
             .status()
-            .is_ok_and(|status| status.success());
+        {
+            Ok(status) if status.success() => ProcessState::Running,
+            Ok(_) => ProcessState::NotRunning,
+            Err(_) => ProcessState::Unknown,
+        }
     }
     #[cfg(not(any(windows, unix)))]
     {
         let _ = pid;
-        true
+        ProcessState::Unknown
     }
 }
 
@@ -521,6 +581,71 @@ fn denied(normalized_path: String, reason: &str) -> PolicyCheck {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::{Arc, Barrier};
+
+    #[test]
+    fn empty_lock_file_is_not_stale_within_grace_period() {
+        let temp = tempfile::tempdir().unwrap();
+        let lock_dir = temp.path().join(CYCLE_DIR).join(LOCK_DIR);
+        fs::create_dir_all(&lock_dir).unwrap();
+        fs::write(lock_dir.join("watch.lock"), "").unwrap();
+
+        assert!(lock_exists(temp.path(), "watch"));
+        let error = acquire_lock(temp.path(), "watch", Duration::from_millis(10)).unwrap_err();
+        assert!(error.to_string().contains("获取项目锁超时"));
+    }
+
+    #[test]
+    fn dropping_lock_does_not_remove_a_replaced_lock() {
+        let temp = tempfile::tempdir().unwrap();
+        let lock = acquire_lock(temp.path(), "watch", Duration::from_secs(1)).unwrap();
+        let path = temp
+            .path()
+            .join(CYCLE_DIR)
+            .join(LOCK_DIR)
+            .join("watch.lock");
+        fs::write(&path, "99999999:ff-ff").unwrap();
+
+        drop(lock);
+        assert!(path.exists(), "不得删除已被他人重建的锁");
+    }
+
+    #[test]
+    fn concurrent_acquire_allows_only_one_owner() {
+        let temp = tempfile::tempdir().unwrap();
+        for round in 0..200 {
+            let start = Arc::new(Barrier::new(2));
+            let release = Arc::new(Barrier::new(2));
+            let root = Arc::new(temp.path().to_path_buf());
+            let handles = (0..2)
+                .map(|_| {
+                    let start = Arc::clone(&start);
+                    let release = Arc::clone(&release);
+                    let root = Arc::clone(&root);
+                    thread::spawn(move || {
+                        start.wait();
+                        match acquire_lock(&root, "policy", Duration::from_millis(10)) {
+                            Ok(lock) => {
+                                release.wait();
+                                drop(lock);
+                                true
+                            }
+                            Err(_) => {
+                                release.wait();
+                                false
+                            }
+                        }
+                    })
+                })
+                .collect::<Vec<_>>();
+            let owners = handles
+                .into_iter()
+                .map(|handle| handle.join().unwrap())
+                .filter(|owned| *owned)
+                .count();
+            assert_eq!(owners, 1, "第 {} 轮出现多个锁持有者", round);
+        }
+    }
 
     #[test]
     fn default_policy_allows_cyclaw_writes() {
