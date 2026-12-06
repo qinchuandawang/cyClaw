@@ -8,7 +8,9 @@ use cyclaw_events::{
     ModelCallRecord, ModelCallStatus, TraceSpanKind, TraceSpanStatus, append_model_call,
     append_trace_span, new_id, new_span_id, new_trace_id, new_trace_span,
 };
-use cyclaw_policy::{PermissionLevel, acquire_lock, check_model_call, load_or_default};
+use cyclaw_policy::{
+    PermissionLevel, acquire_lock, check_model_call, estimate_tokens, load_or_default,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tempfile::NamedTempFile;
@@ -654,25 +656,79 @@ fn default_config() -> ModelProvidersConfig {
 
 /// 仅在发送外部 Provider 前做保守脱敏；原始项目证据不被写回或覆盖。
 fn redact_sensitive_text(input: &str) -> String {
+    const SECRET_NAMES: &[&str] = &[
+        "api_key", "apikey", "password", "secret", "token", "密码", "密钥", "令牌", "私钥", "口令",
+        "凭据",
+    ];
+    let mut redact_next_value = false;
+    let mut in_private_key = false;
+
     input
         .lines()
         .map(|line| {
             let lower = line.to_ascii_lowercase();
-            let contains_secret_name = ["api_key", "apikey", "password", "secret", "token"]
-                .iter()
-                .any(|name| lower.contains(name));
-            if contains_secret_name {
-                if let Some(index) = line.find('=') {
-                    return format!("{}=<已脱敏>", &line[..index]);
-                }
-                if let Some(index) = line.find(':') {
-                    return format!("{}: <已脱敏>", &line[..index]);
-                }
+
+            if line.contains("-----BEGIN ") && lower.contains("private key-----") {
+                in_private_key = true;
+                redact_next_value = false;
+                return "<已脱敏>".to_string();
             }
-            line.to_string()
+            if in_private_key {
+                if lower.contains("private key-----") {
+                    in_private_key = false;
+                }
+                return "<已脱敏>".to_string();
+            }
+
+            if SECRET_NAMES.iter().any(|name| lower.contains(name)) {
+                let separator = ['=', ':', '：', '＝']
+                    .iter()
+                    .filter_map(|value| line.find(*value))
+                    .min();
+                if let Some(index) = separator {
+                    let character = line[index..].chars().next().unwrap();
+                    let end = index + character.len_utf8();
+                    if line[end..].trim().is_empty() {
+                        // `token:` 后没有值：YAML 多行写法，脱敏下一行。
+                        redact_next_value = true;
+                        return line.to_string();
+                    }
+                    redact_next_value = false;
+                    return format!("{}<已脱敏>", &line[..end]);
+                }
+                // YAML 常见写法：键名单独一行，值在下一行。
+                redact_next_value = true;
+                return line.to_string();
+            }
+            if redact_next_value {
+                redact_next_value = false;
+                let indent = line.len() - line.trim_start().len();
+                return format!("{}<已脱敏>", &line[..indent]);
+            }
+
+            redact_bare_credentials(line)
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// 脱敏无键名的裸凭据：OpenAI/Anthropic key、AWS access key、JWT。
+fn redact_bare_credentials(line: &str) -> String {
+    const MARKERS: &[&str] = &["sk-", "AKIA", "eyJ"];
+    let mut result = String::with_capacity(line.len());
+    let mut cursor = 0;
+    while cursor < line.len() {
+        let rest = &line[cursor..];
+        if MARKERS.iter().any(|marker| rest.starts_with(marker)) {
+            result.push_str("<已脱敏>");
+            cursor += rest.find(char::is_whitespace).unwrap_or(rest.len());
+            continue;
+        }
+        let character = rest.chars().next().unwrap();
+        result.push(character);
+        cursor += character.len_utf8();
+    }
+    result
 }
 
 struct CompletionResult {
@@ -807,10 +863,6 @@ fn test_openai_compatible(
         },
         attempts,
     })
-}
-
-fn estimate_tokens(text: &str) -> usize {
-    text.chars().count().div_ceil(4).max(1)
 }
 
 fn usage_path(project_root: &Path) -> PathBuf {
@@ -1034,9 +1086,31 @@ mod tests {
     }
 
     #[test]
-    fn estimates_tokens_with_a_conservative_lower_bound() {
+    fn redacts_chinese_keys_bare_credentials_and_multiline_values() {
+        let input = concat!(
+            "密码：supersecret\n",
+            "api_key: sk-abcdef123456\n",
+            "token:\n  abcdef\n",
+            "-----BEGIN PRIVATE KEY-----\nMIIEvQexample\n-----END PRIVATE KEY-----\n",
+            "key=AKIAIOSFODNN7EXAMPLE\n",
+            "普通内容 123\n"
+        );
+        let redacted = redact_sensitive_text(input);
+        assert!(redacted.contains("密码：<已脱敏>"));
+        assert!(!redacted.contains("supersecret"));
+        assert!(!redacted.contains("sk-abcdef123456"));
+        assert!(!redacted.contains("abcdef\n"));
+        assert!(!redacted.contains("MIIEvQexample"));
+        assert!(!redacted.contains("AKIA"));
+        assert!(redacted.contains("普通内容 123"));
+    }
+
+    #[test]
+    fn estimates_tokens_with_cjk_aware_heuristic() {
         assert_eq!(estimate_tokens(""), 1);
-        assert_eq!(estimate_tokens("12345678"), 2);
+        assert_eq!(estimate_tokens("12345678"), 3);
+        assert_eq!(estimate_tokens("退款处理中"), 6);
+        assert_eq!(estimate_tokens("hello 退款"), 5);
     }
 
     #[test]

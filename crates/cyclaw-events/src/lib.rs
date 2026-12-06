@@ -3,9 +3,11 @@ use std::hash::{Hash, Hasher};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 use chrono::Utc;
+use cyclaw_policy::acquire_lock;
 use serde::{Deserialize, Serialize};
 use tempfile::NamedTempFile;
 
@@ -549,6 +551,8 @@ pub fn events_path(project_root: &Path) -> PathBuf {
 }
 
 pub fn append_event(project_root: &Path, event: &AgentEvent) -> Result<PathBuf> {
+    // 调用方分属不同锁域，事件日志必须有自己的互斥，否则并发追加会撕裂行。
+    let _lock = acquire_lock(project_root, "events", Duration::from_secs(5))?;
     let path = events_path(project_root);
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
@@ -565,21 +569,45 @@ pub fn append_event(project_root: &Path, event: &AgentEvent) -> Result<PathBuf> 
     Ok(path)
 }
 
-pub fn read_events(project_root: &Path) -> Result<Vec<AgentEvent>> {
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct EventReadIssue {
+    /// 从 1 开始的行号，便于定位损坏位置。
+    pub line: usize,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct EventReadReport {
+    pub events: Vec<AgentEvent>,
+    pub issues: Vec<EventReadIssue>,
+}
+
+pub fn read_events(project_root: &Path) -> Result<EventReadReport> {
     let path = events_path(project_root);
     if !path.exists() {
-        return Ok(Vec::new());
+        return Ok(EventReadReport {
+            events: Vec::new(),
+            issues: Vec::new(),
+        });
     }
 
     let content = fs::read_to_string(&path)
         .with_context(|| format!("无法读取事件日志: {}", path.display()))?;
     let mut events = Vec::new();
-    for line in content.lines().filter(|line| !line.trim().is_empty()) {
-        if let Ok(event) = serde_json::from_str(line) {
-            events.push(event);
+    let mut issues = Vec::new();
+    for (index, line) in content.lines().enumerate() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        match serde_json::from_str(line) {
+            Ok(event) => events.push(event),
+            Err(error) => issues.push(EventReadIssue {
+                line: index + 1,
+                reason: error.to_string(),
+            }),
         }
     }
-    Ok(events)
+    Ok(EventReadReport { events, issues })
 }
 
 pub fn new_event(
@@ -616,11 +644,67 @@ mod tests {
         );
 
         let path = append_event(temp.path(), &event).unwrap();
-        let events = read_events(temp.path()).unwrap();
+        let report = read_events(temp.path()).unwrap();
 
         assert!(path.exists());
-        assert_eq!(events.len(), 1);
-        assert_eq!(events[0].summary, "agent completed");
+        assert_eq!(report.events.len(), 1);
+        assert!(report.issues.is_empty());
+        assert_eq!(report.events[0].summary, "agent completed");
+    }
+
+    #[test]
+    fn read_events_reports_bad_lines_with_line_number() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = events_path(temp.path());
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let event = new_event(AgentEventType::AgentRunCompleted, "test", "ok", json!({}));
+        append_event(temp.path(), &event).unwrap();
+        fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap()
+            .write_all(b"{broken}\n")
+            .unwrap();
+
+        let report = read_events(temp.path()).unwrap();
+        assert_eq!(report.events.len(), 1);
+        assert_eq!(report.issues.len(), 1);
+        assert_eq!(report.issues[0].line, 2);
+    }
+
+    #[test]
+    fn concurrent_appends_do_not_produce_torn_lines() {
+        use std::sync::Arc;
+        use std::thread;
+
+        let temp = tempfile::tempdir().unwrap();
+        let root = Arc::new(temp.path().to_path_buf());
+        let handles = (0..8)
+            .map(|worker| {
+                let root = Arc::clone(&root);
+                thread::spawn(move || {
+                    for index in 0..10 {
+                        append_event(
+                            &root,
+                            &new_event(
+                                AgentEventType::AgentRunCompleted,
+                                "test",
+                                format!("worker-{}-{}", worker, index),
+                                json!({}),
+                            ),
+                        )
+                        .unwrap();
+                    }
+                })
+            })
+            .collect::<Vec<_>>();
+        for handle in handles {
+            handle.join().unwrap();
+        }
+
+        let report = read_events(temp.path()).unwrap();
+        assert!(report.issues.is_empty(), "并发追加不得产生坏行");
+        assert_eq!(report.events.len(), 80);
     }
 
     #[test]

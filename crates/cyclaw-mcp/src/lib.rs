@@ -695,12 +695,16 @@ impl McpServer {
             .and_then(Value::as_u64)
             .unwrap_or(20)
             .clamp(1, 100) as usize;
-        let mut events = read_events(&self.project_root)?;
+        let report = read_events(&self.project_root)?;
+        let mut events = report.events;
         events.reverse();
         events.truncate(limit);
-        Ok(
-            json!({ "count": events.len(), "events": events, "source_path": ".cyclaw/events.jsonl" }),
-        )
+        Ok(json!({
+            "count": events.len(),
+            "events": events,
+            "source_path": ".cyclaw/events.jsonl",
+            "malformed_lines": report.issues
+        }))
     }
 
     fn list_agent_runs(&self, arguments: Value) -> Result<Value> {
@@ -1233,10 +1237,11 @@ impl McpServer {
         let task_id = arguments.get("task_id").and_then(Value::as_str);
         let session_id = arguments.get("session_id").and_then(Value::as_str);
         let query = arguments.get("query").and_then(Value::as_str);
+        // schema 已限制范围；此处不再二次钳制，保留原始请求值便于回传。
         let budget = arguments
             .get("budget_tokens")
             .and_then(Value::as_u64)
-            .map(|value| value.clamp(256, 16_000) as usize);
+            .map(|value| value as usize);
         let limit = arguments
             .get("limit")
             .and_then(Value::as_u64)

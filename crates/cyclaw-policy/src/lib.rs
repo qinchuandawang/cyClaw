@@ -317,6 +317,29 @@ pub fn set_permission(project_root: &Path, key: &str, enabled: bool) -> Result<P
     load_or_default(project_root)
 }
 
+/// CJK 感知的 token 估算：ASCII 约 1/4 token，CJK 约 1 token，留 20% 安全系数。
+/// 全局唯一实现，供上下文预算、模型输入上限与日预算共用。
+pub fn estimate_tokens(text: &str) -> usize {
+    if text.is_empty() {
+        return 1;
+    }
+    let units = text
+        .chars()
+        .map(|character| {
+            if character.is_ascii() {
+                0.25
+            } else if ('\u{3400}'..='\u{9fff}').contains(&character)
+                || ('\u{ac00}'..='\u{d7af}').contains(&character)
+            {
+                1.0
+            } else {
+                0.5
+            }
+        })
+        .sum::<f64>();
+    ((units * 1.2).ceil() as usize).max(1)
+}
+
 /// 同目录临时文件 + sync_all + persist，避免崩溃留下截断文件。
 /// 由 memory/core/policy 共用，防止各 crate 各写一份实现。
 pub fn atomic_write(path: &Path, content: &[u8]) -> Result<()> {

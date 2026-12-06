@@ -2157,9 +2157,18 @@ fn main() -> Result<()> {
         Commands::Events { command } => match command {
             EventsCommand::List { path, limit } => {
                 let project_root = resolve_path(path)?;
-                let mut events = cyclaw_events::read_events(&project_root)?;
+                let report = cyclaw_events::read_events(&project_root)?;
+                let mut events = report.events;
                 events.reverse();
                 println!("事件数量: {}", events.len());
+                if !report.issues.is_empty() {
+                    println!(
+                        "损坏行: {}（首行 {}：{}）",
+                        report.issues.len(),
+                        report.issues[0].line,
+                        report.issues[0].reason
+                    );
+                }
                 for event in events.iter().take(limit) {
                     println!();
                     println!("ID: {}", event.id);

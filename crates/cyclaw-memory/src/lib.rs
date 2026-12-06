@@ -10,7 +10,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use cyclaw_events::{AgentEventType, append_event, new_event, new_id};
-use cyclaw_policy::{acquire_lock, atomic_write};
+use cyclaw_policy::{acquire_lock, atomic_write, estimate_tokens};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -269,6 +269,9 @@ pub struct FactVerificationReport {
     pub fact_id: String,
     pub results: Vec<FactEvidenceVerification>,
     pub verified_count: usize,
+    /// 只有字符串声明、没有结构化细节的证据路径（仍纳入全集校验）。
+    #[serde(default)]
+    pub string_declared_paths: Vec<String>,
     pub issue_count: usize,
     pub checked_at: String,
 }
@@ -526,7 +529,11 @@ pub struct FactContext {
     pub query: String,
     pub facts: Vec<FactContextItem>,
     pub estimated_tokens: usize,
+    /// 实际用于裁剪的预算（经钳制）。
     pub budget_tokens: usize,
+    /// 调用方原始请求预算，便于发现被钳制的情况。
+    #[serde(default)]
+    pub requested_budget_tokens: usize,
     pub truncated: bool,
 }
 
@@ -1082,25 +1089,31 @@ fn read_evidence_verification_file(
 
 fn verify_fact(project_root: &Path, fact: &ProjectFact) -> FactVerificationReport {
     let checked_at = Utc::now().to_rfc3339();
-    let evidence = if fact.evidence_details.is_empty() {
-        fact.evidence
-            .iter()
-            .map(|path| FactEvidence {
-                path: path.clone(),
-                symbol: None,
-                line_start: None,
-                line_end: None,
-                content_hash: None,
-                hash_scope: None,
-                git_head: None,
-                captured_at: fact.created_at.clone(),
-                verified_at: fact.last_verified_at.clone(),
-                evidence_type: "file".to_string(),
-            })
-            .collect::<Vec<_>>()
-    } else {
-        fact.evidence_details.clone()
-    };
+    let mut evidence = fact.evidence_details.clone();
+    let detailed = fact
+        .evidence_details
+        .iter()
+        .map(|item| item.path.as_str())
+        .collect::<BTreeSet<_>>();
+    let mut string_declared_paths = Vec::new();
+    for path in &fact.evidence {
+        if detailed.contains(path.as_str()) {
+            continue;
+        }
+        string_declared_paths.push(path.clone());
+        evidence.push(FactEvidence {
+            path: path.clone(),
+            symbol: None,
+            line_start: None,
+            line_end: None,
+            content_hash: None,
+            hash_scope: None,
+            git_head: None,
+            captured_at: fact.created_at.clone(),
+            verified_at: fact.last_verified_at.clone(),
+            evidence_type: "file".to_string(),
+        });
+    }
     let results = evidence
         .iter()
         .map(|item| verify_evidence(project_root, item, &checked_at))
@@ -1114,6 +1127,7 @@ fn verify_fact(project_root: &Path, fact: &ProjectFact) -> FactVerificationRepor
         issue_count: results.len().saturating_sub(verified_count),
         results,
         verified_count,
+        string_declared_paths,
         checked_at,
     }
 }
@@ -1906,6 +1920,7 @@ pub fn compile_fact_context(
         facts: selected,
         estimated_tokens,
         budget_tokens: budget,
+        requested_budget_tokens: budget_tokens,
         truncated,
     })
 }
@@ -3092,10 +3107,6 @@ fn prune_evidence_verification_archives(project_root: &Path, limit: usize) -> Re
     Ok(())
 }
 
-fn estimate_tokens(value: &str) -> usize {
-    value.chars().count().div_ceil(3).max(1)
-}
-
 fn record_event(
     project_root: &Path,
     event_type: AgentEventType,
@@ -3540,6 +3551,37 @@ mod tests {
     }
 
     #[test]
+    fn verification_covers_all_declared_evidence() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut item = fact("one", "需要验证全部证据");
+        item.evidence = vec!["src/a.rs".to_string(), "src/b.rs".to_string()];
+        item.evidence_details = vec![FactEvidence {
+            path: "src/a.rs".to_string(),
+            symbol: None,
+            line_start: None,
+            line_end: None,
+            content_hash: None,
+            hash_scope: None,
+            git_head: None,
+            captured_at: "2026-01-01T00:00:00Z".to_string(),
+            verified_at: "2026-01-01T00:00:00Z".to_string(),
+            evidence_type: "file".to_string(),
+        }];
+        seed(&temp, &[item]);
+
+        let stored = list_facts(temp.path()).unwrap().remove(0);
+        let report = verify_fact(temp.path(), &stored);
+        assert_eq!(report.results.len(), 2);
+        assert!(
+            report
+                .results
+                .iter()
+                .any(|result| result.path == "src/b.rs")
+        );
+        assert_eq!(report.string_declared_paths, vec!["src/b.rs".to_string()]);
+    }
+
+    #[test]
     fn verifies_structured_evidence_and_detects_hash_drift() {
         let temp = tempfile::tempdir().unwrap();
         fs::create_dir_all(temp.path().join("src")).unwrap();
@@ -3707,7 +3749,7 @@ mod tests {
         let latest = latest_fact_recovery_report(temp.path()).unwrap().unwrap();
         assert_eq!(latest.recovered, vec![patch.id.clone()]);
         assert!(latest.failures.is_empty());
-        let events = cyclaw_events::read_events(temp.path()).unwrap();
+        let events = cyclaw_events::read_events(temp.path()).unwrap().events;
         assert!(events.iter().any(|event| {
             event.event_type == AgentEventType::FactPatchRecoveryCompleted
                 && event.data["patch_ids"][0] == patch.id
@@ -3748,6 +3790,7 @@ mod tests {
         assert!(fact_transaction_path(temp.path(), &patch.id).exists());
         let event_count = cyclaw_events::read_events(temp.path())
             .unwrap()
+            .events
             .into_iter()
             .filter(|event| event.event_type == AgentEventType::FactPatchRecoveryBlocked)
             .count();
@@ -3757,6 +3800,7 @@ mod tests {
         assert_eq!(repeated.failures.len(), 1);
         let repeated_event_count = cyclaw_events::read_events(temp.path())
             .unwrap()
+            .events
             .into_iter()
             .filter(|event| event.event_type == AgentEventType::FactPatchRecoveryBlocked)
             .count();
@@ -3975,6 +4019,7 @@ mod tests {
                 results: Vec::new(),
                 verified_count: 0,
                 issue_count: 0,
+                string_declared_paths: Vec::new(),
                 checked_at: format!("2026-08-04T12:00:0{index}Z"),
             };
             append_evidence_verification_with_limit(temp.path(), &report, 1, 2).unwrap();
@@ -4023,6 +4068,7 @@ mod tests {
                 results: Vec::new(),
                 verified_count: 0,
                 issue_count: 0,
+                string_declared_paths: Vec::new(),
                 checked_at: format!("2026-08-04T12:00:0{index}Z"),
             };
             append_evidence_verification_with_limit(temp.path(), &report, 1, 2).unwrap();
