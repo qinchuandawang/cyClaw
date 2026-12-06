@@ -2,7 +2,7 @@
 
 > 状态：现行。最后核对：2026-12-06。
 > 清单依据 `crates/cyclaw-mcp/src/lib.rs` 的 `tools()` 注册；实际能力以客户端 `tools/list` 返回为准。
-> 传输方式：本地 stdio JSON-RPC，默认以 MCP 启动时的当前目录为项目边界。
+> 传输方式：本地 stdio JSON-RPC，请求与响应均为换行分隔 JSON（MCP 规范）；读端仍兼容旧式 `Content-Length` 帧。默认以 MCP 启动时的当前目录为项目边界。
 > 一致性核对：`powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\check-mcp-tools-doc.ps1`，退出码 0 表示文档清单与 `tools()` 注册完全一致。
 
 ## 1. 状态与检索

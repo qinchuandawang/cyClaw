@@ -144,32 +144,17 @@ class CyclawProjectService(private val project: Project) : Disposable {
             .withCharset(StandardCharsets.UTF_8)
     }
 
-    private fun frame(body: String): String {
-        val length = body.toByteArray(StandardCharsets.UTF_8).size
-        return "Content-Length: $length\r\n\r\n$body"
-    }
+    /** 按 MCP stdio 规范输出换行分隔 JSON，避免用字节长度切分字符序列。 */
+    private fun frame(body: String): String = "$body\n"
 
-    private fun parseFrames(output: String): List<JsonObject> {
-        val messages = mutableListOf<JsonObject>()
-        var cursor = 0
-
-        while (cursor < output.length) {
-            val headerEnd = output.indexOf("\r\n\r\n", cursor)
-            if (headerEnd < 0) break
-
-            val header = output.substring(cursor, headerEnd)
-            val length = Regex("Content-Length:\\s*(\\d+)", RegexOption.IGNORE_CASE)
-                .find(header)
-                ?.groupValues
-                ?.get(1)
-                ?.toIntOrNull()
-                ?: break
-            val bodyStart = headerEnd + 4
-            val body = output.substring(bodyStart, bodyStart + length)
-            messages.add(JsonParser.parseString(body).asJsonObject)
-            cursor = bodyStart + length
-        }
-
-        return messages
-    }
+    private fun parseFrames(output: String): List<JsonObject> =
+        output.lines()
+            .filter { it.isNotBlank() }
+            .map { line ->
+                try {
+                    JsonParser.parseString(line).asJsonObject
+                } catch (e: Exception) {
+                    error("MCP 响应行不是合法 JSON: ${e.message}")
+                }
+            }
 }

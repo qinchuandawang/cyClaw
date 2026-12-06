@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { permissionEnabled, permissionLabel, secretKey } from "./logic";
+import { frameMessage, parseFrames, permissionEnabled, permissionLabel, secretKey } from "./logic";
 
 describe("permissionLabel", () => {
   it("返回中文显示文案", () => {
@@ -41,5 +41,36 @@ describe("secretKey", () => {
   it("不同 provider 生成不同的键", () => {
     const binding = { workspaceRoot: "/repo", providerName: "a", apiKeyEnv: "K" };
     assert.notEqual(secretKey(binding), secretKey({ ...binding, providerName: "b" }));
+  });
+});
+
+describe("MCP 换行分隔帧", () => {
+  it("frameMessage 输出规范换行分隔 JSON，不产生 Content-Length 帧头", () => {
+    const frame = frameMessage({ jsonrpc: "2.0", id: 1, method: "initialize" });
+    assert.ok(frame.endsWith("\n"));
+    assert.ok(!frame.includes("Content-Length"));
+    assert.ok(frame.includes("initialize"));
+  });
+
+  it("三帧且含中文时按顺序完整解析，不出现 Extra data", () => {
+    const output = [
+      { jsonrpc: "2.0", id: 1, result: { content: [{ text: "初始化完成" }] } },
+      { jsonrpc: "2.0", id: 2, result: { content: [{ text: "退款处理中状态不得重复进入" }] } },
+      { jsonrpc: "2.0", id: 3, result: { content: [{ text: "完成" }] } },
+    ]
+      .map(frameMessage)
+      .join("");
+
+    const frames = parseFrames(output);
+    assert.equal(frames.length, 3);
+    assert.deepEqual(
+      frames.map((frame) => frame.id),
+      [1, 2, 3]
+    );
+    assert.equal(frames[1].result?.content?.[0]?.text, "退款处理中状态不得重复进入");
+  });
+
+  it("坏行显式报错并带行号", () => {
+    assert.throws(() => parseFrames('{"id":1}\n这不是 JSON\n'), /第 2 行/);
   });
 });

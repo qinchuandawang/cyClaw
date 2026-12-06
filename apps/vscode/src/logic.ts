@@ -31,3 +31,34 @@ export function permissionEnabled(action: string, permissions: PermissionFlags):
 export function secretKey(binding: ModelSecretBinding): string {
   return `cyclaw.model.${encodeURIComponent(binding.workspaceRoot)}.${binding.providerName}`;
 }
+
+export interface McpFrame {
+  id?: number;
+  error?: { message?: string; code?: number };
+  result?: { content?: Array<{ text?: string }> };
+  [key: string]: unknown;
+}
+
+/** 按 MCP stdio 规范生成换行分隔 JSON 帧。JSON.stringify 不会产生内嵌换行。 */
+export function frameMessage(value: unknown): string {
+  return `${JSON.stringify(value)}\n`;
+}
+
+/** 解析换行分隔 JSON 帧；坏行显式报错，不再静默丢弃。 */
+export function parseFrames(output: string): McpFrame[] {
+  const messages: McpFrame[] = [];
+  const lines = output.split(/\r?\n/);
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (!line.trim()) {
+      continue;
+    }
+    try {
+      messages.push(JSON.parse(line) as McpFrame);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new Error(`MCP 响应第 ${index + 1} 行不是合法 JSON: ${detail}`);
+    }
+  }
+  return messages;
+}

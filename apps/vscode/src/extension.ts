@@ -2,7 +2,7 @@ import * as cp from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { permissionEnabled, permissionLabel, secretKey } from "./logic";
+import { frameMessage, parseFrames, permissionEnabled, permissionLabel, secretKey } from "./logic";
 
 type McpToolName =
   | "get_project_status"
@@ -1445,45 +1445,6 @@ function repositoryRoot(workspace: string): string {
 
 function workspaceRoot(): string | undefined {
   return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-}
-
-function frameMessage(value: unknown): string {
-  const body = JSON.stringify(value);
-  const length = Buffer.byteLength(body, "utf8");
-  return `Content-Length: ${length}\r\n\r\n${body}`;
-}
-
-type McpFrame = {
-  id?: number;
-  error?: { message?: string; code?: number };
-  result?: { content?: Array<{ text?: string }> };
-  [key: string]: unknown;
-};
-
-function parseFrames(output: string): McpFrame[] {
-  const messages: McpFrame[] = [];
-  let cursor = 0;
-
-  while (cursor < output.length) {
-    const headerEnd = output.indexOf("\r\n\r\n", cursor);
-    if (headerEnd === -1) {
-      break;
-    }
-
-    const header = output.slice(cursor, headerEnd);
-    const match = /Content-Length:\s*(\d+)/i.exec(header);
-    if (!match) {
-      break;
-    }
-
-    const length = Number(match[1]);
-    const bodyStart = headerEnd + 4;
-    const body = output.slice(bodyStart, bodyStart + length);
-    messages.push(JSON.parse(body));
-    cursor = bodyStart + length;
-  }
-
-  return messages;
 }
 
 function leaf(

@@ -31,6 +31,8 @@ args = ["mcp", "--path", "<项目路径>"]
 
 不固定 `--path` 时，cyClaw 使用 MCP 启动时的当前工作目录作为项目边界。
 
+传输格式已符合 MCP stdio 规范：请求与响应均为**换行分隔 JSON**（`serde_json::to_string` 保证无内嵌换行）。读端仍兼容旧式 `Content-Length` 帧，已按旧格式接入的客户端无需立即迁移。
+
 ## 2. 安装 Skills
 
 ```powershell

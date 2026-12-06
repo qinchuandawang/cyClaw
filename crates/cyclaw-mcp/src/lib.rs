@@ -1467,8 +1467,10 @@ where
         }
     }
 
+    /// 读取一条请求。规范 MCP stdio 使用换行分隔 JSON；为兼容既有客户端，
+    /// 读端同时接受 Content-Length 帧（LSP 约定）。规范禁止 JSON 内嵌换行，
+    /// 因此首行以 `{` 开头即可判定为换行分隔消息。
     fn next_message(&mut self) -> Result<Option<Value>> {
-        let mut content_length = None;
         let mut line = String::new();
 
         loop {
@@ -1480,25 +1482,58 @@ where
 
             let trimmed = line.trim_end_matches(['\r', '\n']);
             if trimmed.is_empty() {
-                break;
+                continue;
             }
 
+            if trimmed.starts_with('{') {
+                return Ok(Some(serde_json::from_str(trimmed)?));
+            }
+
+            if trimmed.starts_with("Content-Length:") {
+                return self.read_legacy_frame(trimmed);
+            }
+
+            anyhow::bail!(
+                "无法识别的 MCP 帧头（既非 JSON 也非 Content-Length）: {}",
+                trimmed.chars().take(80).collect::<String>()
+            );
+        }
+    }
+
+    /// 兼容旧式 Content-Length 帧：首行已读取，继续读完头部后按字节取正文。
+    fn read_legacy_frame(&mut self, first_line: &str) -> Result<Option<Value>> {
+        let mut content_length = first_line
+            .strip_prefix("Content-Length:")
+            .context("缺少 Content-Length 帧头")?
+            .trim()
+            .parse::<usize>()?;
+        let mut line = String::new();
+
+        loop {
+            line.clear();
+            let bytes = self.reader.read_line(&mut line)?;
+            if bytes == 0 {
+                anyhow::bail!("Content-Length 帧头不完整（缺少空行）");
+            }
+            let trimmed = line.trim_end_matches(['\r', '\n']);
+            if trimmed.is_empty() {
+                break;
+            }
             if let Some(value) = trimmed.strip_prefix("Content-Length:") {
-                content_length = Some(value.trim().parse::<usize>()?);
+                content_length = value.trim().parse::<usize>()?;
             }
         }
 
-        let length = content_length.context("MCP 消息缺少 Content-Length")?;
-        let mut body = vec![0; length];
+        let mut body = vec![0; content_length];
         self.reader.read_exact(&mut body)?;
         Ok(Some(serde_json::from_slice(&body)?))
     }
 }
 
+/// 按 MCP stdio 规范写出换行分隔 JSON。serde_json::to_string 不会产生内嵌换行。
 fn write_message(writer: &mut impl Write, value: &Value) -> Result<()> {
-    let body = serde_json::to_vec(value)?;
-    write!(writer, "Content-Length: {}\r\n\r\n", body.len())?;
-    writer.write_all(&body)?;
+    let body = serde_json::to_string(value)?;
+    writeln!(writer, "{}", body)?;
     writer.flush()?;
     Ok(())
 }
@@ -2024,5 +2059,89 @@ mod tests {
     fn framed(value: Value) -> String {
         let body = serde_json::to_string(&value).unwrap();
         format!("Content-Length: {}\r\n\r\n{}", body.len(), body)
+    }
+
+    fn newline_frame(value: Value) -> String {
+        format!("{}\n", serde_json::to_string(&value).unwrap())
+    }
+
+    fn parse_newline_frames(text: &str) -> Vec<Value> {
+        text.lines()
+            .filter(|line| !line.trim().is_empty())
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn newline_delimited_client_can_call_tools_with_chinese_result() {
+        let temp = tempfile::tempdir().unwrap();
+        let input = newline_frame(json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {}
+        })) + &newline_frame(json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {
+                "name": "begin_task",
+                "arguments": { "title": "退款状态机", "objective": "调整退款处理中状态" }
+            }
+        }));
+
+        let mut output = Vec::new();
+        run_server(
+            McpServerOptions::new(temp.path().to_path_buf()),
+            input.as_bytes(),
+            &mut output,
+        )
+        .unwrap();
+
+        let text = String::from_utf8(output).unwrap();
+        assert!(
+            !text.contains("Content-Length"),
+            "写端必须按规范输出换行分隔 JSON"
+        );
+        let messages = parse_newline_frames(&text);
+        assert_eq!(messages.len(), 2);
+        let response = messages.iter().find(|message| message["id"] == 2).unwrap();
+        assert!(response["error"].is_null());
+        let payload = response["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(
+            payload.contains("退款状态机"),
+            "中文返回值必须完整: {}",
+            payload
+        );
+    }
+
+    #[test]
+    fn legacy_content_length_client_still_works() {
+        let temp = tempfile::tempdir().unwrap();
+        let input = framed(json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {}
+        })) + &framed(json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/list",
+            "params": {}
+        }));
+
+        let mut output = Vec::new();
+        run_server(
+            McpServerOptions::new(temp.path().to_path_buf()),
+            input.as_bytes(),
+            &mut output,
+        )
+        .unwrap();
+
+        let text = String::from_utf8(output).unwrap();
+        let messages = parse_newline_frames(&text);
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[1]["id"], 2);
+        assert!(messages[1]["result"]["tools"].is_array());
     }
 }
