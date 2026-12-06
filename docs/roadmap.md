@@ -5,8 +5,9 @@
 
 ## 1. 当前状态
 
-版本基线：`0.2.0`（本次文档与元数据统一后发布；上一稳定记录为 `0.1.6`，2026-07-22）。
+版本基线：`0.2.0`（已写入 `Cargo.toml` 与两个插件，**尚未打 tag、无 GitHub Release**；上一稳定记录为 `0.1.6`，2026-07-22）。
 当前阶段：`v0.x` 预稳定。MCP 工具、CLI 参数与 `.cyclaw/` 存储格式仍可能调整，破坏性变更会在 Release Notes 说明迁移方式。
+最低支持 Rust 版本：**1.88**（实测：`cargo +1.87.0 check` 因 `let_chains` 与 `icu_*` 依赖失败，`+1.88.0` 通过）。
 
 | 能力 | 状态 | 说明 |
 |---|---|---|
@@ -23,14 +24,17 @@
 | IntelliJ IDEA 插件 | 已实现基础版 | Java 17，IDEA Community 2023.3 及兼容版本 |
 | Skills / Hooks | 已实现 | 3 个 Skill；`session-start` / `session-stop` / Git `pre-commit` |
 | 可复现基准 | 已建立 | 见 [基准结果](benchmarks.md) |
+| CI / 工程护栏 | 已建立 | 三平台 Rust 测试、MSRV 校验、依赖审计、Secret scan、Windows 冒烟、前端 check/lint/test/compile；发布前必经 `verify` job |
 | Tauri / React 桌面端 | 未开始（后置） | 核心协议与能力稳定后再做 |
 | 云端同步 / 团队协作 | 不做（当前阶段） | 与本地优先定位冲突 |
 
 ## 2. 下一步（按优先级）
 
 ### P0：让新用户能在 5 分钟内跑通
+- **当前无 Release**：README 与 quickstart 已明确「需从源码构建」。首次发布需由维护者手动打 `v0.2.0` tag（tag 会触发 `release.yml`，其中已包含 `verify` 门禁与正确的 checkout ref）。
 - 补齐非 Windows 平台的 CLI 发布物，让 VSIX 不再只内置 Windows x64 CLI。
 - 在 GitHub Releases 提供清晰的安装矩阵与校验信息。
+- 启用 GitHub Private Vulnerability Reporting（`SECURITY.md` 已按此撰写，需在网页端开启）。
 - 持续维护 README / 定位文档 / 插件描述 / CHANGELOG 的口径一致（验收标准见本文件与 `docs/positioning.md`）。
 
 ### P1：让主张可验证

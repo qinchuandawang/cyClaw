@@ -2,6 +2,23 @@
 
 本项目遵循语义化版本。`0.x` 阶段仍可能调整 MCP 工具、CLI 参数和 `.cyclaw/` 存储格式；破坏性变更会在 Release Notes 中明确说明迁移方式。
 
+## [Unreleased]
+
+### 修复
+
+- 修正安全口径：明确「MCP 不提供任意 Shell 或任意文件写入」，CLI `exec` 为用户显式调用的命令包装器、不受 `policy` 约束；`SECURITY.md` 与 `SUPPORT.md` 的渠道改为 GitHub，Gitee 仅为镜像。
+- 修复 `release.yml`：`workflow_dispatch` 的 tag 输入现用于所有 checkout，避免构建默认分支却发布到指定 tag；调换 `vscode` job 中 pnpm 与 setup-node 的顺序。
+- 发布前新增 `verify` 门禁（Rust 测试/静态检查 + 前端 check/lint/test/compile），CI 增加 `v*` tag 触发，发布流程不再绕过测试。
+- 补齐 MCP 工具清单遗漏的 `list_tasks`，新增 `scripts/check-mcp-tools-doc.ps1` 核对脚本。
+
+### 变更
+
+- MSRV 由声明值 `1.85` 修正为实测值 `1.88`（1.85/1.86/1.87 均因依赖或 `let_chains` 失败，1.88 通过）。
+- 新增 `rust-toolchain.toml` 固定 1.96.0；CI 增加 MSRV、依赖审计（`rustsec/audit-check`）、Windows 冒烟（`smoke-cli.ps1`、`test-observer-e2e.ps1`）作业；IDEA 的 CI 由 `compileKotlin` 改为 `buildPlugin`。
+- VS Code 插件新增 ESLint 与 6 个纯逻辑单测；`permissionEnabled` / `permissionLabel` / `secretKey` 抽到 `src/logic.ts`。
+- README / README.en / quickstart 明确「当前无 GitHub Release，需从源码构建」；`docs/positioning.md` 指标表补充当前验证状态，避免把未测量项误读为已验证收益。
+- `docs/roadmap.md` 与 `docs/reference/engineering.md` 更新现状、验证脚本清单与发布前检查。
+
 ## [0.2.0] - 2026-12-06
 
 ### 新增

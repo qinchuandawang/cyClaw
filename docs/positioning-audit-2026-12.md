@@ -66,7 +66,7 @@ cyClaw 的产品能力已经明显领先于它的对外表达：代码演进到 
 |---|---|---|---|---|
 | 5.1 | 定位文档落后代码约 4 个月 | 定位文档 2026-07-19；之后新增 trace / retry / 双角色审查 / Fact revision | 高 | 修复：重写 v1.0 |
 | 5.2 | 无公开路线图 | `docs/cyclaw-implementation-plan-v0.1.md` 是历史计划而非当前路线图 | 中 | 修复：新建 `docs/roadmap.md` |
-| 5.3 | 无定位一致性检查机制 | README、插件描述、CHANGELOG 可各自漂移 | 中 | 修复：PLAN.md §9 十项检查表，Step 6 逐项打勾 |
+| 5.3 | 无定位一致性检查机制 | README、插件描述、CHANGELOG 可各自漂移 | 中 | 修复：在 `docs/roadmap.md` 与 `docs/reference/engineering.md` 的发布前检查中逐项核对 |
 
 ---
 
