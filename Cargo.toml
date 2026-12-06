@@ -17,13 +17,13 @@ members = [
 resolver = "2"
 
 [workspace.package]
-version = "0.1.6"
+version = "0.2.0"
 edition = "2024"
 license = "MIT"
 authors = ["cyClaw contributors"]
 rust-version = "1.85"
-repository = "https://gitee.com/zhu-chengyuu/cy-claw"
-homepage = "https://gitee.com/zhu-chengyuu/cy-claw"
+repository = "https://github.com/qinchuandawang/cyClaw"
+homepage = "https://github.com/qinchuandawang/cyClaw"
 
 [workspace.dependencies]
 anyhow = "1"

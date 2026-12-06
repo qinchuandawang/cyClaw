@@ -1,17 +1,17 @@
 {
   "name": "cyclaw-vscode",
   "displayName": "cyClaw",
-  "description": "Coding Agent 的项目记忆、事实治理与上下文控制层。",
-  "version": "0.1.6",
+  "description": "面向 Coding Agent 的本地项目记忆与知识治理层：编译有来源的上下文，治理可审计、可撤销的知识 Patch。",
+  "version": "0.2.0",
   "publisher": "cyclaw",
   "license": "MIT",
-  "homepage": "https://gitee.com/zhu-chengyuu/cy-claw",
+  "homepage": "https://github.com/qinchuandawang/cyClaw",
   "repository": {
     "type": "git",
-    "url": "https://gitee.com/zhu-chengyuu/cy-claw.git"
+    "url": "https://github.com/qinchuandawang/cyClaw.git"
   },
   "bugs": {
-    "url": "https://gitee.com/zhu-chengyuu/cy-claw/issues"
+    "url": "https://github.com/qinchuandawang/cyClaw/issues"
   },
   "preview": true,
   "keywords": [
