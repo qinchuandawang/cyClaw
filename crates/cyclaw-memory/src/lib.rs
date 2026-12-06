@@ -19,6 +19,8 @@ const MAX_EVIDENCE_FILE_BYTES: u64 = 16 * 1024 * 1024;
 const EVIDENCE_VERIFICATION_ROLL_BYTES: u64 = 4 * 1024 * 1024;
 const EVIDENCE_VERIFICATION_ARCHIVE_LIMIT: usize = 12;
 const MAX_IDENTIFIER_BYTES: usize = 128;
+/// 0 为存量 DefaultHasher 指纹；新草稿统一写入 1（SHA-256）。
+const FINGERPRINT_VERSION: u8 = 1;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -480,6 +482,9 @@ pub struct FactPatch {
     pub source_fact_ids: Vec<String>,
     pub before: Vec<ProjectFact>,
     pub after: Vec<ProjectFact>,
+    /// 0=旧 DefaultHasher 指纹（存量草稿可读），1=SHA-256 稳定指纹。
+    #[serde(default)]
+    pub fingerprint_version: u8,
     pub preview_fingerprint: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub applied_fingerprint: Option<String>,
@@ -1396,7 +1401,7 @@ pub fn preview_fact_patch(project_root: &Path, request: FactPatchRequest) -> Res
         }
     }
 
-    let preview_fingerprint = facts_fingerprint(&before);
+    let preview_fingerprint = facts_fingerprint(&before)?;
     // OCC：after 快照携带递增后的修订号。递增在 preview 阶段完成，
     // 使 apply 指纹校验与事务恢复重放共享一致的版本语义：
     // 同一事实被其他写入者先行修改后，本草稿的指纹校验会失败并要求重新预览。
@@ -1416,6 +1421,7 @@ pub fn preview_fact_patch(project_root: &Path, request: FactPatchRequest) -> Res
         source_fact_ids: dedupe_strings(request.source_fact_ids),
         before,
         after,
+        fingerprint_version: FINGERPRINT_VERSION,
         preview_fingerprint,
         applied_fingerprint: None,
         status: FactPatchStatus::Pending,
@@ -1501,7 +1507,7 @@ pub fn apply_fact_patch(project_root: &Path, patch_id: &str) -> Result<FactPatch
     }
     let mut facts = list_facts(project_root)?;
     let current = facts_for_ids(&facts, patch.before.iter().map(|fact| fact.id.as_str()))?;
-    if facts_fingerprint(&current) != patch.preview_fingerprint {
+    if facts_fingerprint_for(&current, patch.fingerprint_version)? != patch.preview_fingerprint {
         anyhow::bail!("事实在草稿预览后已变化，请重新生成草稿后再应用");
     }
     let now = Utc::now().to_rfc3339();
@@ -1509,8 +1515,8 @@ pub fn apply_fact_patch(project_root: &Path, patch_id: &str) -> Result<FactPatch
         patch_id: patch.id.clone(),
         operation: FactTransactionOperation::Apply,
         started_at: now.clone(),
-        before_fingerprint: facts_fingerprint(&patch.before),
-        after_fingerprint: facts_fingerprint(&patch.after),
+        before_fingerprint: facts_fingerprint_for(&patch.before, patch.fingerprint_version)?,
+        after_fingerprint: facts_fingerprint_for(&patch.after, patch.fingerprint_version)?,
     };
     write_fact_transaction(project_root, &transaction)?;
     patch.status = FactPatchStatus::Applying;
@@ -1544,7 +1550,9 @@ pub fn revert_fact_patch(project_root: &Path, patch_id: &str) -> Result<FactPatc
     }
     let mut facts = list_facts(project_root)?;
     let current = facts_for_ids(&facts, patch.after.iter().map(|fact| fact.id.as_str()))?;
-    if patch.applied_fingerprint.as_deref() != Some(facts_fingerprint(&current).as_str()) {
+    if patch.applied_fingerprint.as_deref()
+        != Some(facts_fingerprint_for(&current, patch.fingerprint_version)?.as_str())
+    {
         anyhow::bail!("事实在草稿应用后已变化，拒绝撤销以避免覆盖新内容");
     }
     let now = Utc::now().to_rfc3339();
@@ -1552,8 +1560,8 @@ pub fn revert_fact_patch(project_root: &Path, patch_id: &str) -> Result<FactPatc
         patch_id: patch.id.clone(),
         operation: FactTransactionOperation::Revert,
         started_at: now.clone(),
-        before_fingerprint: facts_fingerprint(&patch.after),
-        after_fingerprint: facts_fingerprint(&patch.before),
+        before_fingerprint: facts_fingerprint_for(&patch.after, patch.fingerprint_version)?,
+        after_fingerprint: facts_fingerprint_for(&patch.before, patch.fingerprint_version)?,
     };
     write_fact_transaction(project_root, &transaction)?;
     patch.status = FactPatchStatus::Reverting;
@@ -1700,12 +1708,16 @@ fn recover_fact_transaction(project_root: &Path, transaction: &FactPatchTransact
     let mut patch = read_fact_patch(project_root, &transaction.patch_id)?;
     let fingerprints_match = match transaction.operation {
         FactTransactionOperation::Apply => {
-            transaction.before_fingerprint == facts_fingerprint(&patch.before)
-                && transaction.after_fingerprint == facts_fingerprint(&patch.after)
+            transaction.before_fingerprint
+                == facts_fingerprint_for(&patch.before, patch.fingerprint_version)?
+                && transaction.after_fingerprint
+                    == facts_fingerprint_for(&patch.after, patch.fingerprint_version)?
         }
         FactTransactionOperation::Revert => {
-            transaction.before_fingerprint == facts_fingerprint(&patch.after)
-                && transaction.after_fingerprint == facts_fingerprint(&patch.before)
+            transaction.before_fingerprint
+                == facts_fingerprint_for(&patch.after, patch.fingerprint_version)?
+                && transaction.after_fingerprint
+                    == facts_fingerprint_for(&patch.before, patch.fingerprint_version)?
         }
     };
     if !fingerprints_match {
@@ -1817,8 +1829,10 @@ fn diagnose_fact_transaction(project_root: &Path, path: &Path) -> FactTransactio
             FactTransactionOperation::Apply => (&patch.before, &patch.after),
             FactTransactionOperation::Revert => (&patch.after, &patch.before),
         };
-        if transaction.before_fingerprint != facts_fingerprint(before)
-            || transaction.after_fingerprint != facts_fingerprint(after)
+        if transaction.before_fingerprint
+            != facts_fingerprint_for(before, patch.fingerprint_version)?
+            || transaction.after_fingerprint
+                != facts_fingerprint_for(after, patch.fingerprint_version)?
         {
             anyhow::bail!("事务与 Patch 快照指纹不一致");
         }
@@ -2245,13 +2259,30 @@ fn replace_facts(facts: &mut Vec<ProjectFact>, replacements: &[ProjectFact]) {
     }
 }
 
-fn facts_fingerprint(facts: &[ProjectFact]) -> String {
+/// 新草稿与事务使用稳定 SHA-256 指纹；旧草稿通过 fingerprint_version=0 双读兼容。
+fn facts_fingerprint(facts: &[ProjectFact]) -> Result<String> {
     let mut facts = facts.to_vec();
     facts.sort_by(|left, right| left.id.cmp(&right.id));
-    format!(
-        "{:016x}",
-        digest(&serde_json::to_string(&facts).unwrap_or_default())
-    )
+    let serialized = serde_json::to_string(&facts).context("事实指纹序列化失败")?;
+    Ok(format!(
+        "sha256:{:x}",
+        Sha256::digest(serialized.as_bytes())
+    ))
+}
+
+fn legacy_facts_fingerprint(facts: &[ProjectFact]) -> Result<String> {
+    let mut facts = facts.to_vec();
+    facts.sort_by(|left, right| left.id.cmp(&right.id));
+    let serialized = serde_json::to_string(&facts).context("事实指纹序列化失败")?;
+    Ok(format!("{:016x}", legacy_digest(&serialized)))
+}
+
+fn facts_fingerprint_for(facts: &[ProjectFact], version: u8) -> Result<String> {
+    if version == 0 {
+        legacy_facts_fingerprint(facts)
+    } else {
+        facts_fingerprint(facts)
+    }
 }
 
 fn fact_patches_dir(project_root: &Path) -> PathBuf {
@@ -2368,7 +2399,10 @@ fn finalize_applied_patch(
     recovered: bool,
 ) -> Result<()> {
     let now = Utc::now().to_rfc3339();
-    patch.applied_fingerprint = Some(facts_fingerprint(&patch.after));
+    patch.applied_fingerprint = Some(facts_fingerprint_for(
+        &patch.after,
+        patch.fingerprint_version,
+    )?);
     patch.status = FactPatchStatus::Applied;
     patch.applied_at.get_or_insert_with(|| now.clone());
     patch.audit_events.push(FactPatchAuditEvent {
@@ -2627,10 +2661,13 @@ fn reconciliation_dir(project_root: &Path) -> PathBuf {
 }
 
 fn item_id(prefix: &str, value: &str, salt: &str) -> String {
-    format!("{}_{:016x}", prefix, digest(&(value, salt)))
+    let seed = format!("{}:{}:{}", prefix, value, salt);
+    let hash = format!("{:x}", Sha256::digest(seed.as_bytes()));
+    format!("{}_{}", prefix, &hash[..16])
 }
 
-fn digest<T: Hash>(value: &T) -> u64 {
+/// 仅用于读取旧版指纹（fingerprint_version=0），不得用于新数据。
+fn legacy_digest(value: &str) -> u64 {
     let mut hasher = DefaultHasher::new();
     value.hash(&mut hasher);
     hasher.finish()
@@ -3551,6 +3588,46 @@ mod tests {
     }
 
     #[test]
+    fn new_fact_patch_uses_stable_fingerprint() {
+        let temp = tempfile::tempdir().unwrap();
+        seed(&temp, &[fact("one", "旧事实")]);
+        let patch = preview_fact_patch(
+            temp.path(),
+            FactPatchRequest {
+                operation: FactOperation::Update,
+                target_fact_id: Some("one".to_string()),
+                source_fact_ids: Vec::new(),
+                fact: Some(fact("", "新事实")),
+            },
+        )
+        .unwrap();
+        assert_eq!(patch.fingerprint_version, 1);
+        assert!(patch.preview_fingerprint.starts_with("sha256:"));
+    }
+
+    #[test]
+    fn legacy_fingerprint_patch_remains_applicable() {
+        let temp = tempfile::tempdir().unwrap();
+        seed(&temp, &[fact("one", "旧事实")]);
+        let mut patch = preview_fact_patch(
+            temp.path(),
+            FactPatchRequest {
+                operation: FactOperation::Update,
+                target_fact_id: Some("one".to_string()),
+                source_fact_ids: Vec::new(),
+                fact: Some(fact("", "新事实")),
+            },
+        )
+        .unwrap();
+        patch.fingerprint_version = 0;
+        patch.preview_fingerprint = legacy_facts_fingerprint(&patch.before).unwrap();
+        write_fact_patch(temp.path(), &patch).unwrap();
+
+        let applied = apply_fact_patch(temp.path(), &patch.id).unwrap();
+        assert_eq!(applied.status, FactPatchStatus::Applied);
+    }
+
+    #[test]
     fn verification_covers_all_declared_evidence() {
         let temp = tempfile::tempdir().unwrap();
         let mut item = fact("one", "需要验证全部证据");
@@ -3728,8 +3805,10 @@ mod tests {
             patch_id: patch.id.clone(),
             operation: FactTransactionOperation::Apply,
             started_at: Utc::now().to_rfc3339(),
-            before_fingerprint: facts_fingerprint(&patch.before),
-            after_fingerprint: facts_fingerprint(&patch.after),
+            before_fingerprint: facts_fingerprint_for(&patch.before, patch.fingerprint_version)
+                .unwrap(),
+            after_fingerprint: facts_fingerprint_for(&patch.after, patch.fingerprint_version)
+                .unwrap(),
         };
         write_fact_transaction(temp.path(), &transaction).unwrap();
         let mut interrupted = patch.clone();
@@ -3776,8 +3855,10 @@ mod tests {
                 patch_id: patch.id.clone(),
                 operation: FactTransactionOperation::Apply,
                 started_at: Utc::now().to_rfc3339(),
-                before_fingerprint: facts_fingerprint(&patch.before),
-                after_fingerprint: facts_fingerprint(&patch.after),
+                before_fingerprint: facts_fingerprint_for(&patch.before, patch.fingerprint_version)
+                    .unwrap(),
+                after_fingerprint: facts_fingerprint_for(&patch.after, patch.fingerprint_version)
+                    .unwrap(),
             },
         )
         .unwrap();
@@ -3828,8 +3909,10 @@ mod tests {
                 patch_id: patch.id.clone(),
                 operation: FactTransactionOperation::Revert,
                 started_at: Utc::now().to_rfc3339(),
-                before_fingerprint: facts_fingerprint(&patch.after),
-                after_fingerprint: facts_fingerprint(&patch.before),
+                before_fingerprint: facts_fingerprint_for(&patch.after, patch.fingerprint_version)
+                    .unwrap(),
+                after_fingerprint: facts_fingerprint_for(&patch.before, patch.fingerprint_version)
+                    .unwrap(),
             },
         )
         .unwrap();
@@ -3992,8 +4075,10 @@ mod tests {
                 patch_id: patch.id.clone(),
                 operation: FactTransactionOperation::Apply,
                 started_at: Utc::now().to_rfc3339(),
-                before_fingerprint: facts_fingerprint(&patch.before),
-                after_fingerprint: facts_fingerprint(&patch.after),
+                before_fingerprint: facts_fingerprint_for(&patch.before, patch.fingerprint_version)
+                    .unwrap(),
+                after_fingerprint: facts_fingerprint_for(&patch.after, patch.fingerprint_version)
+                    .unwrap(),
             },
         )
         .unwrap();
@@ -4244,8 +4329,10 @@ mod tests {
                 patch_id: patch.id.clone(),
                 operation: FactTransactionOperation::Apply,
                 started_at: Utc::now().to_rfc3339(),
-                before_fingerprint: facts_fingerprint(&patch.before),
-                after_fingerprint: facts_fingerprint(&patch.after),
+                before_fingerprint: facts_fingerprint_for(&patch.before, patch.fingerprint_version)
+                    .unwrap(),
+                after_fingerprint: facts_fingerprint_for(&patch.after, patch.fingerprint_version)
+                    .unwrap(),
             },
         )
         .unwrap();

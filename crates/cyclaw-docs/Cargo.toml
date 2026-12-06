@@ -12,3 +12,5 @@ cyclaw-knowledge = { path = "../cyclaw-knowledge" }
 pulldown-cmark.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# 文档草稿 ID 使用稳定 SHA-256 摘要，避免 DefaultHasher 跨工具链变化。
+sha2.workspace = true

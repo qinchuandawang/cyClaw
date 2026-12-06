@@ -1,13 +1,13 @@
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
 use std::ops::Range;
 use std::str::FromStr;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context, Result};
 use chrono::Utc;
 use cyclaw_knowledge::{KnowledgeCandidate, KnowledgeImportance};
 use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash, Default)]
 #[serde(rename_all = "snake_case")]
@@ -166,6 +166,7 @@ pub fn create_document_patch_with_options(
             &operation,
             selector.as_deref(),
             &options.source_selectors,
+            &replacement,
         ),
         candidate_id: candidate.id.clone(),
         target_doc: candidate.recommended_doc.clone(),
@@ -421,17 +422,34 @@ fn replace_ranges(original: &str, replacements: &[(Range<usize>, String)]) -> St
     content
 }
 
+static PATCH_ID_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// 草稿 ID 纳入时间戳、进程内序号与内容摘要，避免重复生成覆盖旧草稿。
 fn patch_id(
     candidate: &KnowledgeCandidate,
     operation: &KnowledgeOperation,
     selector: Option<&str>,
     source_selectors: &[String],
+    replacement: &str,
 ) -> String {
-    let mut hasher = DefaultHasher::new();
-    operation.hash(&mut hasher);
-    selector.hash(&mut hasher);
-    source_selectors.hash(&mut hasher);
-    format!("patch_{}_{:08x}", candidate.id, hasher.finish() as u32)
+    let seed = format!(
+        "{}:{}:{:?}:{:?}:{}",
+        candidate.id,
+        operation.as_str(),
+        selector,
+        source_selectors,
+        replacement
+    );
+    let digest = format!("{:x}", Sha256::digest(seed.as_bytes()));
+    let timestamp = Utc::now().timestamp_nanos_opt().unwrap_or(0) as u64;
+    let sequence = PATCH_ID_SEQ.fetch_add(1, Ordering::Relaxed);
+    format!(
+        "patch_{}_{:x}_{:x}_{}",
+        candidate.id,
+        timestamp,
+        sequence,
+        &digest[..16]
+    )
 }
 
 fn append_section(original_content: &str, section: &str) -> String {
@@ -531,6 +549,32 @@ mod tests {
     use cyclaw_knowledge::{
         KnowledgeCandidate, KnowledgeImportance, KnowledgeSourceType, KnowledgeStatus,
     };
+
+    #[test]
+    fn patch_ids_are_unique_and_use_safe_characters() {
+        use std::collections::HashSet;
+
+        let ids = (0..3)
+            .map(|_| {
+                patch_id(
+                    &candidate(),
+                    &KnowledgeOperation::Update,
+                    Some("## 依赖"),
+                    &[],
+                    "新内容",
+                )
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(ids.iter().collect::<HashSet<_>>().len(), 3);
+        for id in &ids {
+            assert!(id.starts_with("patch_kc_001_"));
+            assert!(id.len() < 128);
+            assert!(
+                id.bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+            );
+        }
+    }
 
     fn candidate() -> KnowledgeCandidate {
         KnowledgeCandidate {

@@ -768,14 +768,12 @@ pub fn generate_document_drafts(options: DraftOptions) -> Result<DraftResult> {
         .with_context(|| format!("无法创建文档草稿目录: {}", patches_dir.display()))?;
 
     let candidates = read_inbox_candidates(&project_root)?;
-    let existing_candidate_ids = if options.operation.is_none() {
-        list_document_patches(project_root.clone())?
-            .into_iter()
-            .map(|patch| patch.candidate_id)
-            .collect::<HashSet<_>>()
-    } else {
-        HashSet::new()
-    };
+    // 显式操作路径也必须去重：新草稿 ID 带时间戳，重复生成会累积而非覆盖，
+    // 若不去重会产生同一候选的多份互相冲突的草稿。
+    let existing_candidate_ids = list_document_patches(project_root.clone())?
+        .into_iter()
+        .map(|patch| patch.candidate_id)
+        .collect::<HashSet<_>>();
     let selected = candidates
         .iter()
         .filter(|candidate| {
