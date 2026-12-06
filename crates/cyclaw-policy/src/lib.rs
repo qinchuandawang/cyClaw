@@ -1,6 +1,6 @@
 use std::fs;
 use std::fs::OpenOptions;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
@@ -313,8 +313,24 @@ pub fn set_permission(project_root: &Path, key: &str, enabled: bool) -> Result<P
         serde_yaml::Value::String(key.to_string()),
         serde_yaml::Value::Bool(enabled),
     );
-    fs::write(&path, serde_yaml::to_string(&value)?)?;
+    atomic_write(&path, serde_yaml::to_string(&value)?.as_bytes())?;
     load_or_default(project_root)
+}
+
+/// 同目录临时文件 + sync_all + persist，避免崩溃留下截断文件。
+/// 由 memory/core/policy 共用，防止各 crate 各写一份实现。
+pub fn atomic_write(path: &Path, content: &[u8]) -> Result<()> {
+    let parent = path.parent().context("原子写入目标缺少父目录")?;
+    fs::create_dir_all(parent)?;
+    let mut temporary = tempfile::NamedTempFile::new_in(parent)
+        .with_context(|| format!("无法创建同目录临时文件: {}", parent.display()))?;
+    temporary.write_all(content)?;
+    temporary.as_file_mut().sync_all()?;
+    temporary
+        .persist(path)
+        .map_err(|error| error.error)
+        .with_context(|| format!("无法原子替换文件: {}", path.display()))?;
+    Ok(())
 }
 
 pub fn check_write_path(

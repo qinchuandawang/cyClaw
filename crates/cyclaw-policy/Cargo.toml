@@ -9,7 +9,8 @@ authors.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 serde_yaml.workspace = true
+# 跨 crate 复用原子写实现：tempfile 已由 workspace 统一锁版本。
+tempfile.workspace = true
 
 [dev-dependencies]
-tempfile.workspace = true
 cyclaw-events = { path = "../cyclaw-events" }

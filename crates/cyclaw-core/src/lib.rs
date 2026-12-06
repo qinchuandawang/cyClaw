@@ -10,8 +10,8 @@ use cyclaw_change_radar::{
     filter_change_analysis, git_change_fingerprint, git_change_snapshot,
 };
 use cyclaw_docs::{
-    DocumentPatch, DocumentPatchOptions, KnowledgeOperation, create_document_patch_with_options,
-    mark_applied, mark_reverted, parse_patch, render_patch,
+    DocumentPatch, DocumentPatchOptions, DocumentPatchStatus, KnowledgeOperation,
+    create_document_patch_with_options, mark_applied, mark_reverted, parse_patch, render_patch,
 };
 use cyclaw_events::{
     AgentEventType, ExecutionEvent, append_event, append_execution_event, new_event, new_id,
@@ -56,7 +56,7 @@ use cyclaw_memory::{
     verify_fact_evidence as memory_verify_fact_evidence,
 };
 use cyclaw_policy::{
-    PermissionLevel, acquire_lock, check_write_path, load_or_default, lock_exists,
+    PermissionLevel, acquire_lock, atomic_write, check_write_path, load_or_default, lock_exists,
 };
 use cyclaw_retrieval::{IndexSummary, SearchResult, build_index, search_index};
 use cyclaw_scanner::{ProjectProfile, scan_project_profile};
@@ -841,7 +841,7 @@ pub fn generate_document_drafts(options: DraftOptions) -> Result<DraftResult> {
             },
         )?;
         let patch_path = patches_dir.join(format!("{}.json", patch.id));
-        fs::write(&patch_path, render_patch(&patch)?)
+        atomic_write(&patch_path, render_patch(&patch)?.as_bytes())
             .with_context(|| format!("无法写入文档草稿: {}", patch_path.display()))?;
         record_event(
             &project_root,
@@ -886,6 +886,115 @@ pub fn list_document_patches(project_root: PathBuf) -> Result<Vec<DocumentPatch>
 
     patches.sort_by(|left, right| left.id.cmp(&right.id));
     Ok(patches)
+}
+
+/// 文档 Patch 事务日志：与 Fact 事务同构，崩溃后由恢复流程决定草稿状态。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DocumentPatchTransaction {
+    pub patch_id: String,
+    pub operation: String,
+    pub target_doc: String,
+    pub started_at: String,
+}
+
+fn document_transactions_dir(project_root: &Path) -> PathBuf {
+    project_root.join(CYCLE_DIR).join("document-transactions")
+}
+
+fn document_transaction_path(project_root: &Path, patch_id: &str) -> PathBuf {
+    document_transactions_dir(project_root).join(format!("{}.json", patch_id))
+}
+
+fn write_document_transaction(
+    project_root: &Path,
+    transaction: &DocumentPatchTransaction,
+) -> Result<()> {
+    atomic_write(
+        &document_transaction_path(project_root, &transaction.patch_id),
+        serde_json::to_string_pretty(transaction)?.as_bytes(),
+    )
+}
+
+fn remove_document_transaction(project_root: &Path, patch_id: &str) -> Result<()> {
+    let path = document_transaction_path(project_root, patch_id);
+    if path.exists() {
+        fs::remove_file(path)?;
+    }
+    Ok(())
+}
+
+/// 恢复中断的文档草稿应用/撤销：目标文档已写入则提交草稿状态，否则保持待应用。
+pub fn recover_document_patch_transactions(project_root: &Path) -> Result<Vec<String>> {
+    let dir = document_transactions_dir(project_root);
+    if !dir.exists() {
+        return Ok(Vec::new());
+    }
+    let _lock = acquire_lock(project_root, "docs", Duration::from_secs(5))?;
+    let mut actions = Vec::new();
+
+    for entry in fs::read_dir(&dir)? {
+        let path = entry?.path();
+        if path.extension().and_then(|value| value.to_str()) != Some("json") {
+            continue;
+        }
+        let Ok(content) = fs::read_to_string(&path) else {
+            eprintln!("cyClaw 文档事务无法读取，已跳过: {}", path.display());
+            continue;
+        };
+        let Ok(transaction) = serde_json::from_str::<DocumentPatchTransaction>(&content) else {
+            eprintln!("cyClaw 文档事务损坏，已跳过: {}", path.display());
+            continue;
+        };
+        let patch_path =
+            doc_patches_dir(project_root).join(format!("{}.json", transaction.patch_id));
+        let Ok(content) = fs::read_to_string(&patch_path) else {
+            eprintln!("cyClaw 文档事务对应的草稿缺失，已跳过: {}", path.display());
+            continue;
+        };
+        let Ok(mut patch) = parse_patch(&content) else {
+            eprintln!("cyClaw 文档事务对应的草稿损坏，已跳过: {}", path.display());
+            continue;
+        };
+
+        let result = (|| -> Result<()> {
+            let target = safe_target_doc_path(project_root, &patch.target_doc)?;
+            let current = fs::read_to_string(&target).ok();
+            match transaction.operation.as_str() {
+                "apply" => {
+                    let done = if patch.delete_target_document {
+                        !target.exists()
+                    } else {
+                        current.as_deref() == Some(patch.proposed_content.as_str())
+                    };
+                    if done && patch.status == DocumentPatchStatus::Pending {
+                        mark_applied(&mut patch);
+                        atomic_write(&patch_path, render_patch(&patch)?.as_bytes())?;
+                        actions.push(format!("{}: 文档已应用，草稿状态已提交", patch.id));
+                    }
+                }
+                "revert" => {
+                    let done = if patch.target_existed {
+                        current.as_deref() == Some(patch.original_content.as_str())
+                    } else {
+                        !target.exists()
+                    };
+                    if done && patch.status == DocumentPatchStatus::Applied {
+                        mark_reverted(&mut patch);
+                        atomic_write(&patch_path, render_patch(&patch)?.as_bytes())?;
+                        actions.push(format!("{}: 文档已恢复，草稿状态已提交", patch.id));
+                    }
+                }
+                _ => {}
+            }
+            Ok(())
+        })();
+        if let Err(error) = result {
+            eprintln!("cyClaw 文档事务恢复失败，保留日志待人工处理: {}", error);
+            continue;
+        }
+        fs::remove_file(&path)?;
+    }
+    Ok(actions)
 }
 
 /// 文档草稿 ID 形如 `patch_<candidate>_<hex>`，只接受安全字符集，防止路径穿越。
@@ -938,6 +1047,16 @@ pub fn apply_document_patch(project_root: PathBuf, patch_id: &str) -> Result<App
         anyhow::bail!("目标文档在草稿生成后已被创建，请重新生成草稿后再应用");
     }
 
+    write_document_transaction(
+        &project_root,
+        &DocumentPatchTransaction {
+            patch_id: patch.id.clone(),
+            operation: "apply".to_string(),
+            target_doc: patch.target_doc.clone(),
+            started_at: Utc::now().to_rfc3339(),
+        },
+    )?;
+
     if let Some(parent) = target_doc_path.parent() {
         fs::create_dir_all(parent)
             .with_context(|| format!("无法创建文档目录: {}", parent.display()))?;
@@ -949,12 +1068,13 @@ pub fn apply_document_patch(project_root: PathBuf, patch_id: &str) -> Result<App
                 .with_context(|| format!("无法删除目标文档: {}", target_doc_path.display()))?;
         }
     } else {
-        fs::write(&target_doc_path, &patch.proposed_content)
+        atomic_write(&target_doc_path, patch.proposed_content.as_bytes())
             .with_context(|| format!("无法写入目标文档: {}", target_doc_path.display()))?;
     }
     mark_applied(&mut patch);
-    fs::write(&patch_path, render_patch(&patch)?)
+    atomic_write(&patch_path, render_patch(&patch)?.as_bytes())
         .with_context(|| format!("无法更新文档草稿状态: {}", patch_path.display()))?;
+    remove_document_transaction(&project_root, &patch.id)?;
     record_event(
         &project_root,
         AgentEventType::DocumentPatchApplied,
@@ -1000,18 +1120,29 @@ pub fn revert_document_patch(project_root: PathBuf, patch_id: &str) -> Result<Ap
         }
     }
 
+    write_document_transaction(
+        &project_root,
+        &DocumentPatchTransaction {
+            patch_id: patch.id.clone(),
+            operation: "revert".to_string(),
+            target_doc: patch.target_doc.clone(),
+            started_at: Utc::now().to_rfc3339(),
+        },
+    )?;
+
     if patch.target_existed {
         if let Some(parent) = target_doc_path.parent() {
             fs::create_dir_all(parent)?;
         }
-        fs::write(&target_doc_path, &patch.original_content)
+        atomic_write(&target_doc_path, patch.original_content.as_bytes())
             .with_context(|| format!("无法恢复目标文档: {}", target_doc_path.display()))?;
     } else if target_doc_path.exists() {
         fs::remove_file(&target_doc_path)
             .with_context(|| format!("无法移除新建文档: {}", target_doc_path.display()))?;
     }
     mark_reverted(&mut patch);
-    fs::write(&patch_path, render_patch(&patch)?)?;
+    atomic_write(&patch_path, render_patch(&patch)?.as_bytes())?;
+    remove_document_transaction(&project_root, &patch.id)?;
     record_event(
         &project_root,
         AgentEventType::DocumentPatchApplied,
@@ -2141,6 +2272,55 @@ fn estimate_context_tokens(value: &str) -> usize {
 mod tests {
     use super::*;
     use std::process::Command;
+
+    #[test]
+    fn document_patch_recovers_when_draft_status_write_failed() {
+        let temp = tempfile::tempdir().unwrap();
+        ensure_directory(temp.path()).unwrap();
+        let patches_dir = doc_patches_dir(temp.path());
+        fs::create_dir_all(&patches_dir).unwrap();
+        fs::create_dir_all(temp.path().join("docs")).unwrap();
+        let patch_id = "patch_kc_001_1a2b3c4d";
+        let patch_path = patches_dir.join(format!("{}.json", patch_id));
+        fs::write(
+            &patch_path,
+            serde_json::to_string_pretty(&serde_json::json!({
+                "id": patch_id,
+                "candidate_id": "kc_001",
+                "target_doc": "docs/api.md",
+                "operation": "update",
+                "target_existed": true,
+                "status": "pending",
+                "summary": "测试草稿",
+                "original_content": "旧内容\n",
+                "proposed_content": "新内容\n",
+                "preview": "预览",
+                "created_at": "2026-01-01T00:00:00Z",
+                "updated_at": "2026-01-01T00:00:00Z"
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        // 模拟目标文档已写入、草稿状态尚未更新的中断点。
+        atomic_write(&temp.path().join("docs/api.md"), "新内容\n".as_bytes()).unwrap();
+        write_document_transaction(
+            temp.path(),
+            &DocumentPatchTransaction {
+                patch_id: patch_id.to_string(),
+                operation: "apply".to_string(),
+                target_doc: "docs/api.md".to_string(),
+                started_at: "2026-01-01T00:00:00Z".to_string(),
+            },
+        )
+        .unwrap();
+
+        let actions = recover_document_patch_transactions(temp.path()).unwrap();
+        assert_eq!(actions.len(), 1);
+        let recovered = parse_patch(&fs::read_to_string(&patch_path).unwrap()).unwrap();
+        assert_eq!(recovered.status, DocumentPatchStatus::Applied);
+        assert!(!document_transaction_path(temp.path(), patch_id).exists());
+    }
 
     #[test]
     fn document_patch_id_rejects_traversal() {

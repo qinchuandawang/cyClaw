@@ -10,10 +10,9 @@ use std::time::{Duration, UNIX_EPOCH};
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use cyclaw_events::{AgentEventType, append_event, new_event, new_id};
-use cyclaw_policy::acquire_lock;
+use cyclaw_policy::{acquire_lock, atomic_write};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use tempfile::NamedTempFile;
 
 const CYCLE_DIR: &str = ".cyclaw";
 const MAX_EVIDENCE_FILE_BYTES: u64 = 16 * 1024 * 1024;
@@ -2055,7 +2054,7 @@ pub fn reconcile_knowledge(
         created_at: now,
     };
     let path = reconciliation_dir(project_root).join(format!("{}.json", report.id));
-    fs::write(path, serde_json::to_string_pretty(&report)?)?;
+    atomic_write(&path, serde_json::to_string_pretty(&report)?.as_bytes())?;
     record_event(
         project_root,
         AgentEventType::KnowledgeReconciled,
@@ -2535,7 +2534,7 @@ fn write_active_task_id(
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    fs::write(path, task_id)?;
+    atomic_write(&path, task_id.as_bytes())?;
     Ok(())
 }
 
@@ -2548,9 +2547,9 @@ fn read_task(project_root: &Path, task_id: &str) -> Result<TaskRecord> {
 
 fn write_task(project_root: &Path, task: &TaskRecord) -> Result<()> {
     validate_task_identifier(&task.id)?;
-    fs::write(
-        task_path(project_root, &task.id),
-        serde_json::to_string_pretty(task)?,
+    atomic_write(
+        &task_path(project_root, &task.id),
+        serde_json::to_string_pretty(task)?.as_bytes(),
     )?;
     Ok(())
 }
@@ -3090,20 +3089,6 @@ fn prune_evidence_verification_archives(project_root: &Path, limit: usize) -> Re
             fs::remove_file(index_path)?;
         }
     }
-    Ok(())
-}
-
-fn atomic_write(path: &Path, content: &[u8]) -> Result<()> {
-    let parent = path.parent().context("原子写入目标缺少父目录")?;
-    fs::create_dir_all(parent)?;
-    let mut temporary = NamedTempFile::new_in(parent)
-        .with_context(|| format!("无法创建同目录临时文件: {}", parent.display()))?;
-    temporary.write_all(content)?;
-    temporary.as_file_mut().sync_all()?;
-    temporary
-        .persist(path)
-        .map_err(|error| error.error)
-        .with_context(|| format!("无法原子替换文件: {}", path.display()))?;
     Ok(())
 }
 

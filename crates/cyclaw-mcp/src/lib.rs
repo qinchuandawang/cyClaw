@@ -25,6 +25,7 @@ use cyclaw_core::{
     query_fact_patches as core_query_fact_patches,
     reconcile_project_knowledge as core_reconcile_project_knowledge, record_execution_event,
     record_task_decision_for_session, record_task_failed_approach_for_session,
+    recover_document_patch_transactions as recover_document_transactions,
     recover_fact_patch_transactions as recover_fact_transactions,
     revert_document_patch as revert_patch, revert_fact_patch as revert_fact_patch_core,
     search_project, set_task_phase_for_session as set_project_task_phase_for_session,
@@ -75,6 +76,7 @@ where
     let mut transport = McpTransport::new(reader);
     if options.recover_transactions_on_startup {
         recover_fact_transactions(&options.project_root)?;
+        recover_document_transactions(&options.project_root)?;
     }
     let server = McpServer::new(options.project_root);
 
