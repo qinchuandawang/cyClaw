@@ -3,6 +3,7 @@
 > 状态：现行。最后核对：2026-12-06。
 > 清单依据 `crates/cyclaw-mcp/src/lib.rs` 的 `tools()` 注册；实际能力以客户端 `tools/list` 返回为准。
 > 传输方式：本地 stdio JSON-RPC，默认以 MCP 启动时的当前目录为项目边界。
+> 一致性核对：`powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\check-mcp-tools-doc.ps1`，退出码 0 表示文档清单与 `tools()` 注册完全一致。
 
 ## 1. 状态与检索
 
@@ -53,6 +54,7 @@
 | `get_task_context` | 按查询与 Token 预算编译最小上下文包 |
 | `record_decision` / `record_failed_approach` / `checkpoint_task` / `set_task_phase` | 任务过程记录 |
 | `reconcile_project_knowledge` / `get_latest_reconciliation` | 知识对账与报告 |
+| `list_tasks` | 读取最近任务记录（limit 1–100） |
 
 ## 6. 可观测性与可靠性
 
