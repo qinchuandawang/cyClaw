@@ -2,6 +2,7 @@ import * as cp from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
+import { permissionEnabled, permissionLabel, secretKey } from "./logic";
 
 type McpToolName =
   | "get_project_status"
@@ -298,7 +299,6 @@ class CyclawKnowledgeProvider implements vscode.TreeDataProvider<CyclawTreeItem>
 
   private overviewSection(): CyclawTreeItem {
     const status = this.snapshot.status;
-    const permissions = this.snapshot.policy?.permissions;
     const candidateCount = this.snapshot.candidates.length;
     const patchCount = this.snapshot.patches.length;
     const children = [
@@ -1038,18 +1038,6 @@ async function togglePermissionAction(
   vscode.window.showInformationMessage(`${label}已${enable ? "授予" : "撤销"}。`);
 }
 
-function permissionLabel(enabled: boolean): string {
-  return enabled ? "已允许" : "未允许";
-}
-
-function permissionEnabled(action: string, permissions: PolicySnapshot["permissions"]): boolean {
-  switch (action) {
-    case "docs": return !permissions.allow_docs_apply;
-    case "model": return !(permissions.allow_model_call && permissions.allow_network);
-    default: return false;
-  }
-}
-
 async function applyPermissionToggle(action: string, enable: boolean): Promise<void> {
   const value = `--enabled=${enable}`;
   switch (action) {
@@ -1451,10 +1439,6 @@ async function commandEnvironment(root: string): Promise<NodeJS.ProcessEnv> {
   return environment;
 }
 
-function secretKey(binding: ModelSecretBinding): string {
-  return `cyclaw.model.${encodeURIComponent(binding.workspaceRoot)}.${binding.providerName}`;
-}
-
 function repositoryRoot(workspace: string): string {
   return path.resolve(workspace);
 }
@@ -1469,8 +1453,15 @@ function frameMessage(value: unknown): string {
   return `Content-Length: ${length}\r\n\r\n${body}`;
 }
 
-function parseFrames(output: string): Array<Record<string, any>> {
-  const messages: Array<Record<string, any>> = [];
+type McpFrame = {
+  id?: number;
+  error?: { message?: string; code?: number };
+  result?: { content?: Array<{ text?: string }> };
+  [key: string]: unknown;
+};
+
+function parseFrames(output: string): McpFrame[] {
+  const messages: McpFrame[] = [];
   let cursor = 0;
 
   while (cursor < output.length) {

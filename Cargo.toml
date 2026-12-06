@@ -21,7 +21,7 @@ version = "0.2.0"
 edition = "2024"
 license = "MIT"
 authors = ["cyClaw contributors"]
-rust-version = "1.85"
+rust-version = "1.88"
 repository = "https://github.com/qinchuandawang/cyClaw"
 homepage = "https://github.com/qinchuandawang/cyClaw"
 

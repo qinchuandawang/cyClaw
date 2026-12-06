@@ -32,6 +32,30 @@ jobs:
       - name: 运行测试
         run: cargo test --workspace
 
+  msrv:
+    name: MSRV (1.88)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.88.0
+      # rust-toolchain.toml 锁定 1.96.0，此处显式覆盖以验证声明的 MSRV。
+      - name: 验证最低支持版本
+        env:
+          RUSTUP_TOOLCHAIN: 1.88.0
+        run: cargo check --workspace --locked
+
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: rustsec/audit-check@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
   vscode:
     name: VS Code extension
     runs-on: ubuntu-latest
@@ -51,6 +75,8 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm run check
+          pnpm run lint
+          pnpm run test
           pnpm run compile
 
   idea:
@@ -65,6 +91,21 @@ jobs:
       - name: 构建插件
         working-directory: apps/idea
         run: ./gradlew buildPlugin --no-daemon
+
+  smoke:
+    name: CLI 与 Observer 冒烟 (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.96.0
+      - name: 构建 CLI
+        run: cargo build -p cyclaw-cli
+      - name: CLI 冒烟
+        shell: pwsh
+        run: ./scripts/smoke-cli.ps1
+      - name: Observer 端到端
+        shell: pwsh
+        run: ./scripts/test-observer-e2e.ps1 -CyclawExe (Join-Path $PWD "target/debug/cyclaw.exe")
 
   security:
     name: Secret scan

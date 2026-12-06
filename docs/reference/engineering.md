@@ -79,11 +79,29 @@ Windows 端到端验证脚本：
 风险：Rust-first 降低早期迭代速度。
 控制：核心模块拆小；CLI 优先；提示词与规则外置为 Markdown / YAML；UI 后置。
 
-## 5. 发布前检查
+## 5. 验证脚本清单
 
-- `cargo test` 全绿。
-- `apps/vscode`：`pnpm run check` 与 `pnpm run compile`。
+`scripts/` 下的脚本分两类：**已接入 CI** 与 **仅本地手动**。CI 配置见 `.github/workflows/ci.yml`。
+
+| 脚本 | 用途 | CI 状态 |
+|---|---|---|
+| `evaluate-task-memory.ps1` | 可复现任务记忆基准，产出 `docs/benchmarks.md` 的数据 | 仅本地手动（结果写入文档，非断言型） |
+| `install-agent-skills.ps1` | 安装 3 个 Skill 到 Codex / Claude Code | 仅本地手动（写用户环境） |
+| `install-codex-mcp.ps1` | 配置 Codex MCP 接入 | 仅本地手动（写用户环境） |
+| `package-vscode.ps1` | 打包 VSIX（内置 Windows x64 CLI） | Release 流水线调用 |
+| `smoke-cli.ps1` | CLI 初始化 / 扫描 / 候选 / Patch 冒烟 | **已接入 CI**（Windows job） |
+| `test-observer-e2e.ps1` | Observer 端到端：事件、游标恢复、去重 | **已接入 CI**（Windows job） |
+| `verify-codex-mcp.ps1` | 校验 Codex MCP 配置连通性 | 仅本地手动（需真实客户端） |
+| `verify-model-provider.ps1` | 校验模型 Provider 配置 | 仅本地手动（需 API Key） |
+| `verify-plugins.ps1` | 校验两个编辑器插件产物 | 仅本地手动（需已构建产物） |
+| `check-mcp-tools-doc.ps1` | 核对 MCP 工具文档与 `tools()` 注册一致 | 仅本地手动（文档维护时执行） |
+
+## 6. 发布前检查
+
+- `cargo test` 全绿；`cargo clippy --workspace --all-targets -- -D warnings` 无警告；`cargo fmt --all -- --check` 通过。
+- MSRV：`cargo +1.88.0 check --workspace --locked` 通过（`rust-version = "1.88"` 为实测值）。
+- `apps/vscode`：`pnpm run check`、`pnpm run lint`、`pnpm run test`、`pnpm run compile` 全部通过。
 - `apps/idea`：Gradle 可用时执行 `gradlew.bat buildPlugin`。
-- README、定位文档、插件描述、CHANGELOG 口径一致（见 `PLAN.md` §9）。
-- CHANGELOG 与版本号同步。
+- README、定位文档、插件描述、CHANGELOG 口径一致（唯一口径见 `docs/positioning.md`）。
+- CHANGELOG 与版本号同步；MCP 工具清单执行 `scripts/check-mcp-tools-doc.ps1` 差异为 0。
 - 全仓无失效相对链接、无绝对本地路径。
