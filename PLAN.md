@@ -1,430 +1,384 @@
-# cyClaw 定位与文档体系优化执行方案（PLAN）
+# cyClaw 产品优化执行方案（PLAN v2）
 
 - 制定日期：2026-12-06
-- 适用对象：cyClaw 仓库（`D:/Git/Job Search Preparation/cyClaw`）
-- 当前版本：`0.1.6`（CHANGELOG 最后条目 2026-07-22），此后已有 13 个提交未发布
-- 方案性质：**只做文档、定位、元数据与可验证证据；不改产品逻辑**
-- 决策状态：已由项目负责人拍板（见 §1），执行者无需再询问，直接照做
+- 适用对象：cyClaw 仓库 `D:/Git/Job Search Preparation/cyClaw`，当前 HEAD `a9c7983`，工作区干净
+- 当前版本：`0.2.0`（已写入 Cargo.toml / 两个插件 / CHANGELOG，但**本地 0 个 tag、GitHub 无 Release**）
+- 方案性质：**产品与工程优化**。上一轮（`docs/positioning-audit-2026-12.md`）解决的是「定位与文档口径」，本轮解决的是「产品可安装性、对外一致性、工程护栏、可信证据」
+- 与上一轮关系：上一轮 PLAN.md 已执行完毕并归档于 git 历史（提交 `a9c7983`），本文件**取代**它；执行时以本文件为唯一依据
+- 决策状态：**已确认并执行完毕（2026-12-06）**。负责人确认：①先不发布 v0.2.0；②六步全做。下方执行提示词作为历史记录保留。
+- 执行结果：5 个本地 commit（`28c830d` → `cddcf92`），Step 1–6 全部完成；未 push、未 tag、未建 Release。详见文末「执行结果」。
 
 ---
 
-## 1. 已拍板的决策基线
+## 1. 建议决策基线（待确认）
 
-| 决策项 | 结论 |
-|---|---|
-| 目标优先级 | 开源产品为主，兼顾求职作品集 |
-| 执行深度 | 六步全做（诊断 → 定位重写 → 文档架构 → 对外物料 → 证据度量 → 落地回归） |
-| 主仓库 | **GitHub 为主**：`https://github.com/qinchuandawang/cyClaw`；Gitee 降级为镜像 |
-| 文档处置 | **删除**多余、重复、有歧义、互相冲突以及多版本历史残留文档（先提取有效内容，再删除） |
-| 本方案交付 | 只产出本 PLAN.md；由另一个窗口按本方案执行 |
+| 决策项 | 建议结论 | 理由 |
+|---|---|---|
+| 本轮目标 | 让产品「可被外部用户真正装上并跑通」，并补齐工程护栏 | 上一轮已完成定位统一；当前最大风险是**装不上**与**安全表述不实** |
+| 是否发布 v0.2.0 | **建议先不发**。先修完 §4 的 P0，再一次性发 `v0.2.0` | 当前发布物只有 Windows x64 VSIX；发布一个「装不上」的版本会消耗首次印象 |
+| 主仓库 | GitHub 为主，Gitee 为镜像（沿用上一轮结论） | 已落地，本轮只需清理残留指向 Gitee 的支持/安全渠道 |
+| 改动范围 | 允许改 `crates/**`（本轮与上一轮不同），但仅限**明确列出的修复项** | §4 中 P0-2、P0-3、P1-1 必须改代码才能修 |
+| 执行方式 | 由另一个窗口按本方案执行；每步单独 commit；**不 push、不打 tag** | tag 会触发 `release.yml` |
 
 ---
 
 ## 2. 硬性边界（违反即视为执行失败）
 
-1. **不改产品逻辑**：不动 `crates/**` 下的业务代码、不改 MCP 工具行为、不改 `.cyclaw/` 存储格式。
-   - 唯一允许的代码触碰：①版本号字段；②`cargo fmt`/`cargo check` 引起的 `Cargo.lock` 刷新；③因删除文档导致测试失败时，**仅调整测试夹具中的字符串常量**，不得改判定逻辑。
-2. **不改许可证**（保持 MIT）、不改 `CODE_OF_CONDUCT.md` 实质内容。
-3. **不 push、不打 tag、不创建 Release**：`tag` 会触发 `.github/workflows/release.yml`。所有提交只在本地完成，最后把 push/tag 命令交给负责人手动执行。
-4. **删除用 `git rm`**（保留 git 历史，可回溯），禁止 `rm` 绕过 git；删除前必须先完成「提取」并单独提交一次，便于回滚。
-5. **不编造数据**：任何指标、对比结论、竞品特性必须来自代码实测或官方公开文档；无法验证的一律标注「未实测 / 以官方文档为准」。
-6. **不引入新依赖**（文档与脚本除外，脚本不得新增第三方运行时依赖）。
-7. 中文为默认语言；英文版仅在明确要求处提供（`README.en.md`）。
+1. **不改变产品语义**：不得修改知识治理五操作、Fact Ledger 语义、上下文编译算法、`.cyclaw/` 存储格式与已有文件命名。
+2. **不新增功能**：本轮是修复与护栏，不做新特性。新能力一律进 `docs/roadmap.md` 的 P2/P3。
+3. **不引入新运行时依赖**。允许新增仅开发期/CI 使用的工具（须在方案执行记录中说明）。
+4. **不改许可证**（保持 MIT）。
+5. **不 push、不打 tag、不创建 Release、不在网页端改仓库设置**。所有需手动操作的项，最后统一列出交给负责人。
+6. **不编造数据**：任何指标必须实测并附复现命令；无法验证的一律标注「未实测」。
+7. **删除一律用 `git rm`**；删除前必须先把有效内容提取并单独提交。
+8. 每步完成后 `cargo test --workspace` 必须全绿；涉及前端时 `pnpm run check && pnpm run compile` 必须通过。
+9. 中文为默认语言；不改 `README.en.md` 的结构，只同步其事实。
 
 ---
 
 ## 3. 已核实的事实清单（执行前不必重新调研，可直接采信）
 
-### 3.1 仓库结构
-- 13 个 crate：`cyclaw-agent / change-radar / cli / core / docs / events / knowledge / memory / mcp / model / policy / retrieval / scanner`
-- `apps/vscode`（TS 插件，version 0.1.6）、`apps/idea`（Kotlin，Gradle，version 0.1.6）
-- `skills/`：`cyclaw-project-knowledge`、`cyclaw-session-close`、`cyclaw-doc-audit`（各含 `SKILL.md` 与 `agents/openai.yaml`）
-- `.github/workflows/{ci.yml,release.yml}`
-- **不存在** `packages/`、`apps/desktop`（Tauri）、`apps/cli`（CLI 在 `crates/cyclaw-cli`）
+### 3.1 代码与规模
+- 13 个 crate，Rust 源码合计约 **1.9 万行**；最大文件：`cyclaw-memory/src/lib.rs` 4142 行、`cyclaw-cli/src/main.rs` 2966 行、`cyclaw-core/src/lib.rs` 2517 行、`cyclaw-mcp/src/lib.rs` 2028 行。
+- 测试标记 **109 个**；分布极不均：`cyclaw-memory` 32、`cyclaw-core` 12、`cyclaw-mcp` 10，其余 crate 2–8 个。
+- 集成测试只有 2 处：`crates/cyclaw-cli/tests/fact_cli.rs`（175 行）、`crates/cyclaw-change-radar/tests/api_route_detection.rs`（**8 行**）。
+- 生产代码（`#[cfg(test)]` 之前）`unwrap` **10 处**、`expect` **14 处**——整体可控，不是本轮重点。
+- `apps/vscode`：TypeScript，`strict: true`，**无 ESLint、无任何测试**；`apps/idea`：5 个 Kotlin 文件，**无任何测试**。
 
-### 3.2 远端与版本
-- `origin` = `https://gitee.com/zhu-chengyuu/cy-claw.git`；`github` = `git@github.com:qinchuandawang/cyClaw.git`
-- 本地**无任何 git tag**；`git status` 干净
-- 0.1.6 之后的主要提交：observability + trace + retry + 双角色审查、session 级任务恢复、Observer 自治运行时、Fact Ledger patch 生命周期、Fact 乐观并发（fact revision）、执行包装器与成本控制
+### 3.2 工具链与版本（存在不一致）
+- `Cargo.toml:21` `edition = "2024"`，`Cargo.toml:24` `rust-version = "1.85"`。
+- CI 与 Release 均固定 `dtolnay/rust-toolchain@1.96.0`（`ci.yml:22`、`release.yml:38,61`）。
+- **仓库没有 `rust-toolchain.toml`**，也没有 `.cargo/config.toml`、`clippy.toml`、`deny.toml`。
+- 后果：本地开发者与 CI 的 Rust 版本不受约束；`rust-version = 1.85` 这一 MSRV 声明**从未被验证**（edition 2024 需 1.85+，但依赖实际 MSRV 可能更高）。
 
-### 3.3 定位口径分裂（一句话定位有 5 个版本）
-| 出处 | 表述 |
-|---|---|
-| `README.md:3` | 面向 Coding Agent 的项目记忆、事实治理与上下文控制层 |
-| `docs/cyclaw-positioning-v0.1.md:9`（内容标 v0.4） | 面向 Coding Agent 与开发团队的独立项目知识观察器与治理器 |
-| `docs/cyclaw-implementation-plan-v0.1.md:9` | AI Coding 时代的项目知识维护层 |
-| `docs/cyclaw-tech-architecture-v0.1.md:629` | 项目知识的守门人 |
-| `apps/vscode/package.json:4` | Coding Agent 的项目记忆、事实治理与上下文控制层 |
+### 3.3 MCP 工具：文档遗漏 1 个工具（已精确定位）
+- `crates/cyclaw-mcp/src/lib.rs` 的 `tools()` 实际注册 **51 个工具**（46 个字面量 + 5 个由 `fact_operation_tool()` 在 `lib.rs:266-270` 生成：`create_fact` / `update_fact` / `merge_facts` / `supersede_fact` / `delete_fact`）。
+- `docs/reference/mcp-tools.md` 覆盖 **50 个**，**唯一遗漏 `list_tasks`**（`lib.rs:285`，「读取最近项目任务记录」，limit 1–100）。
+- 文档第 8 节「Resources」与 `list_resources()`（`lib.rs:1379-1428`）**一致**，无需修改：2 个固定资源（`.cyclaw/project.md`、`.cyclaw/knowledge-inbox.jsonl`）+ 5 个目录扫描（`doc-patches` / `docs` / `memory` / `tasks` / `reconciliation`）。
+- 文档第 7 节「不存在 `auto` 策略」的表述**正确**，保留。
+- 结论：这是一个**单点遗漏**，不是系统性不一致。修复成本极低，但必须用脚本核对以防再次漂移。
 
-### 3.4 文档过期与幻觉
-- `docs/cyclaw-implementation-plan-v0.1.md:953-964`「当前最应该先做什么」仍写「补齐 IDEA 插件构建验证」，与提交历史矛盾（相关工作已完成，且已推进到可观测性/可靠性）。
-- `docs/cyclaw-tech-architecture-v0.1.md:245-292` 描述了不存在的 `packages/`、`apps/desktop`；且漏掉实际存在的 `cyclaw-memory`、`apps/idea`、`skills/`、Observer/trace/retry。
-- `docs/cyclaw-tech-architecture-v0.1.md:1` 标题写 v0.2，`docs/cyclaw-positioning-v0.1.md:1` 标题写 v0.4，**文件名与内容版本不一致**。
-- `docs/cyclaw-agent-interview-drill-v0.1.md:226` 存在**绝对本地路径链接**：`/D:/Git/Job%20Search%20Preparation/cyClaw/docs/cyclaw-positioning-v0.1.md:1`（换机器即失效）。
-- `docs/changelog.md` 是兼容桩，正文只有一句「正式记录在根目录 CHANGELOG.md」。
-- 根目录 `操作文档.md` 与 `README.md` 内容重叠，且混有开发态与使用态说明、本地绝对路径。
+### 3.4 安全表述与代码不一致（硬缺陷，最高优先级）
+- `SECURITY.md:23` 写「cyClaw 不提供自动写文档或 **Shell 自动化能力**」；`SECURITY.md:24` 写「MCP 不提供任意 Shell 或任意文件写入接口」；`README.md:93` 写「不提供任意 Shell 能力」；`docs/positioning.md:150` 写「不运行任意 Shell」。
+- 事实：`crates/cyclaw-cli/src/main.rs:84-105` 定义 `Exec` 子命令，`main.rs:1008` 直接 `Command::new(executable).args(&command[1..]).spawn()`，**可执行任意可执行文件**，仅记录退出码与 trace，**没有任何白名单、权限开关或 `policy` 校验**。
+- 精确结论：
+  - 「**MCP 不提供任意 Shell**」——**成立**。`tools()` 中无任何执行外部命令的工具，`record_execution_event` 只接收已发生的结果摘要。
+  - 「**cyClaw 不提供 Shell 自动化能力 / 不提供任意 Shell 能力**」——**不成立**。CLI 的 `exec` 就是任意命令执行入口，且不受 `policy` 约束（`cyclaw-policy` 仅管控 `allow_model_call` / `allow_network` / `allow_docs_apply` 三项，见 `cyclaw-policy/src/lib.rs:248`）。
+- `docs/reference/cli.md:14` 已如实记录 `cyclaw exec`，因此这是**跨文档口径冲突**，不是文档遗漏。
 
-### 3.5 ⚠️ 代码与文档的硬冲突（必须按代码裁决）
-**结论：当前代码不存在「自动写文档」能力，也不存在 `auto` 运行时策略。**
+### 3.5 发布与 CI 缺口（硬缺陷）
+- **本地 0 个 tag，GitHub 无 Release**；但 `README.md:9` 与 `docs/guide/quickstart.md:4` 已宣称版本 `0.2.0` 且「或使用已发布的 `cyclaw` 二进制」——**当前无任何已发布二进制可下载**。
+- `release.yml` 的 CLI 矩阵产出 4 个平台产物（windows-x64 / linux-x64 / macos-x64 / macos-arm64），但 **VSIX 只打包 Windows x64**（`release.yml:56-77`，job 名即 `VS Code VSIX (Windows x64)`），与 `docs/roadmap.md:22` 的已知限制一致。
+- `release.yml` 的 `workflow_dispatch` 提供了 `tag` 输入（`release.yml:6-12`），但**三个 job 的 `actions/checkout@v4` 都没有 `ref:`**——手动触发时构建的是**默认分支 HEAD**，不是指定 tag；`publish` job 却用 `inputs.tag` 创建 Release（`release.yml:112`）。这是**会产出错误发布物的真实缺陷**。
+- `release.yml` 的 `vscode` job 中，`actions/setup-node@v4`（带 `cache: pnpm`）排在 `pnpm/action-setup@v4` **之前**（`release.yml:62-69`）；而 `ci.yml:39-41` 明确注释「pnpm 必须先于 setup-node 安装」。**同一仓库两处顺序相反，release 的 vscode job 存在缓存步骤失败风险**。
+- **CI 不在 tag 上运行**（`ci.yml:4-7` 只监听 `push`/`pull_request` 到 main/master），且 `release.yml` 不依赖 CI、不跑测试——**发布流程可以绕过全部测试**。
+- 仓库有 9 个验证脚本（`scripts/smoke-cli.ps1`、`test-observer-e2e.ps1`、`verify-plugins.ps1`、`verify-codex-mcp.ps1` 等），**没有任何一个接入 CI**。
+- `.github/dependabot.yml` 覆盖 cargo/npm/gradle/actions，**但 CI 无 `cargo audit` / `cargo deny`**（无 `deny.toml`），依赖漏洞仅靠 Dependabot 提示。
+- `apps/vscode/` 下**残留 7 个历史 VSIX**（`cyclaw-vscode-0.1.0.vsix` … `0.1.6.vsix`），未被 `.gitignore` 的 `*.vsix` 覆盖？——已核实：`*.vsix` **在** `.gitignore` 中，故未被跟踪，但**仍留在工作目录**，会干扰打包与目录扫描。
 
-证据：
-- `crates/cyclaw-policy/src/lib.rs:203` → `pub struct AutomationPolicy {}`（**空结构体**，无任何字段）
-- 全仓 `crates/**` 无 `allow_auto_apply_docs`、无 `auto_apply_min_confidence`
-- `crates/cyclaw-mcp/src/lib.rs:272` → `set_runtime_strategy` 的枚举**只有** `["observe","review","smart"]`，描述明确写「不会自动写入项目文档」
-- 文档写入唯一入口受 `allow_docs_apply`（默认 `false`）约束：`crates/cyclaw-core/src/lib.rs:906`、`:972`；`crates/cyclaw-policy/src/lib.rs:148`、`:338`
-- `min_confidence` 属于 `DraftOptions`（草稿生成过滤），**不是**自动写入阈值：`crates/cyclaw-core/src/lib.rs:261`、`:286`
+### 3.6 对外渠道残留指向 Gitee（上一轮遗漏）
+- `SECURITY.md:9`：安全漏洞「请先通过 **Gitee 私信**联系仓库维护者」。
+- `SUPPORT.md:3-4`：使用问题走 **Gitee Issues**，代码贡献走 **Gitee Pull Request**。
+- 与「GitHub 为主仓库」直接冲突。`docs/guide/release.md:26` 已提到应启用 GitHub Private Vulnerability Reporting，但 `SECURITY.md` 未同步。
+- 影响：安全报告渠道指向镜像站，可能导致报告漏看；这是**对外可信度问题**，不只是链接问题。
 
-因此以下四处表述**错误，必须修正**：
-| 位置 | 错误表述 | 处置 |
-|---|---|---|
-| `docs/cyclaw-agent-runtime-design-v0.1.md:204-213` | `allow_auto_apply_docs=true` 允许自动生成并应用文档草稿；`automation.auto_apply_min_confidence` 默认 90 | 删除该段，改为「文档写入必须显式触发（`draft apply` / MCP `apply_document_patch`）且受 `allow_docs_apply` 约束」 |
-| `skills/cyclaw-project-knowledge/SKILL.md:26-31` | 列出 Observe/Review/Smart/**Auto** 四种策略，Auto 描述为「由策略和置信度决定」 | 删除 Auto 条目，只保留 observe/review/smart，与 `set_runtime_strategy` 对齐 |
-| `apps/vscode/README.md:85-87` | 「自动文档：调用模型并自动写入 `docs/`，属于高风险模式」，并给出置信度阈值建议 | 先核实扩展与 CLI 是否仍有该能力（`apps/vscode/src/**` 中检索 auto/自动文档）；若无，删除该段 |
-| `README.md:63` | 「cyClaw 不会依据路径规则候选自动写入文档」 | 表述方向正确但不够准确，改为「cyClaw 不存在自动写入文档的路径；所有文档变更必须经 Patch 显式应用」 |
+### 3.7 基准证据仍不可用作主张
+- `docs/benchmarks.md` 实测：跨会话决策/失败方案召回 `true`；上下文 **52 token**（预算 1000 与 16000 结果相同）；压缩比 **1.0**；恢复 144 ms（单次）。
+- 报告已诚实标注「不能据此得出压缩收益结论」，**这一点做得好，不要改口径**。
+- `docs/positioning.md:154-164` 定义了 5 项指标，其中「重复探索次数」「Patch 接受率」明确未测量。
+- 结论：本轮**不需要**扩充基准（上一轮已建），但需要把「未测量」状态在 README 层面显式化，避免被误读为已验证。
 
-以下一处表述**正确，保留**（作为裁决基准）：
-- `docs/cyclaw-agent-interview-drill-v0.1.md:14`「Observer 不自动改业务代码和项目文档；文档与 Fact 的变更必须经受控 Patch 流程」
-
-### 3.6 元数据仍指向 Gitee（共 6 行，需全部改为 GitHub）
-- `Cargo.toml:25` `repository`
-- `Cargo.toml:26` `homepage`
-- `apps/idea/src/main/resources/META-INF/plugin.xml:4` `vendor url`
-- `apps/vscode/package.json:8` `homepage`
-- `apps/vscode/package.json:11` `repository.url`
-- `apps/vscode/package.json:14` `bugs.url`
-- 另：`README.md:31` 的 `git clone` 地址
-
-### 3.7 命名与品牌不一致
-`cyClaw`（产品名）/ `cyclaw`（二进制、crate、命令）/ `cyclaw-vscode`（扩展 id）/ `cy-claw`（Gitee 仓库 slug）。需在 §5 统一规范并写进文档。
-
-### 3.8 其它
-- 缺少：竞品对比、ICP/非 ICP、公开 roadmap、英文 README、可复现基准（`scripts/evaluate-task-memory.ps1` 可作为种子）
-- `gitee-two-factor.png` 位于仓库根目录，**未被 git 跟踪**且已被 `.gitignore`（`/gitee-two-factor.png`）忽略，属本地残留
+### 3.8 其他已确认事实
+- `fixtures/` 4 个夹具（java-spring 1 文件、node-api 3、python-fastapi 2、rust-cli 2）**都是极小骨架**，不足以支撑扫描/变更雷达的回归。
+- `apps/idea` 的 CI 只跑 `compileKotlin`（`ci.yml:66`），不跑 `buildPlugin`；`release.yml:90` 才跑 `buildPlugin`。
+- `docs/roadmap.md:34` 引用了「`PLAN.md` §9」作为口径一致性验收标准——该引用在上一轮 PLAN 被取代后**已失效**。
+- 仓库根目录 `gitee-two-factor.png` 已被 `.gitignore` 忽略但仍存在于工作目录。
 
 ---
 
-## 4. 目标状态（执行完成后的仓库）
+## 4. 问题清单与处置（按优先级）
+
+> 严重度：**S0** = 对外承诺不实或会产出错误产物；**S1** = 明显损害可用性/可信度；**S2** = 工程护栏缺失；**S3** = 整洁度。
+
+| # | 问题 | 证据 | 严重度 | 处置 |
+|---|---|---|---|---|
+| P0-1 | 安全表述不实：「不提供任意 Shell 能力」与 CLI `exec` 冲突 | `SECURITY.md:23-24`、`README.md:93`、`docs/positioning.md:150` vs `crates/cyclaw-cli/src/main.rs:84-105,1008` | **S0** | 统一口径为「**MCP 不提供任意 Shell 或任意文件写入；CLI 的 `exec` 是用户显式调用的命令包装器，仅记录执行结果，不受 policy 约束**」。改 4 处文档，**不改代码**（保持 `exec` 现有行为） |
+| P0-2 | `release.yml` 手动触发时 checkout 未指定 `ref`，会构建错误 commit 并发布到指定 tag | `release.yml:6-12,37,60,83,112` | **S0** | 三个 job 的 `checkout` 加 `ref: ${{ inputs.tag \|\| github.ref }}`；`publish` job 同样加 `ref` |
+| P0-3 | `release.yml` 的 vscode job 中 `setup-node` 早于 `pnpm/action-setup`，与 `ci.yml:39-41` 的注释相悖 | `release.yml:62-69` | **S0** | 调换顺序，与 `ci.yml` 一致；或在 `setup-node` 去掉 `cache: pnpm` |
+| P0-4 | 对外宣称 `0.2.0` 且「可使用已发布二进制」，但 0 tag / 0 Release | `README.md:9`、`docs/guide/quickstart.md:4`、`git tag` 为空 | **S0** | 二选一：①本轮不发布 → 把「已发布的二进制」改为「需从源码构建」，并在 README 明确「暂无 Release」；②发布 → 先完成 P0-2/P0-3 再由负责人手动 tag。**建议①** |
+| P0-5 | 安全与支持渠道仍指向 Gitee | `SECURITY.md:9`、`SUPPORT.md:3-4` | **S0** | 改为 GitHub：安全走 Private Vulnerability Reporting（需负责人先在网页端启用，方案中标注为待手动项），Issue/PR 走 GitHub；Gitee 保留为镜像说明 |
+| P1-1 | MCP 工具文档遗漏 `list_tasks`（51 个工具中覆盖 50 个） | `docs/reference/mcp-tools.md` vs `crates/cyclaw-mcp/src/lib.rs:285` | **S2** | 在「任务记忆与上下文」一节补 `list_tasks`；并用脚本核对（见 §5 Step 3）确保集合完全一致。Resources 与 `auto` 策略表述已核实正确，**不要改** |
+| P1-2 | 发布流程可绕过测试：CI 不跑 tag、release 不依赖 CI | `ci.yml:4-7`、`release.yml:97-99` | **S1** | `ci.yml` 增加 `push: tags: ['v*']` 触发；`release.yml` 的 `publish` 增加 `needs` 依赖一个新增的 `verify` job（跑 `cargo test --workspace` + `pnpm run check`），或至少在 release 各 job 前置跑测试 |
+| P1-3 | 无 `cargo audit` / `deny.toml`，依赖漏洞无门禁 | `.github/workflows/ci.yml` 全文、无 `deny.toml` | **S1** | CI 增加 `cargo audit`（`rustsec/audit-check` 或 `cargo install cargo-audit`）；可选加 `deny.toml` 锁定许可与重复依赖 |
+| P1-4 | MSRV `1.85` 从未验证，且无 `rust-toolchain.toml` 固定版本 | `Cargo.toml:24` vs `ci.yml:22` | **S1** | 加 `rust-toolchain.toml`（channel `1.96.0`，与 CI 一致）；CI 增加一个 `msrv` job 用 `1.85` 跑 `cargo check --workspace`，**若失败则把 `rust-version` 提到实际最低版本**，不要谎报 |
+| P1-5 | `docs/roadmap.md:34` 引用已失效的「`PLAN.md` §9」 | `docs/roadmap.md:34` | **S1** | 改为指向 `docs/positioning.md` 与本方案的检查表（§7），或直接删除该句 |
+| P2-1 | 9 个验证脚本未接入 CI，回归全靠人工 | `scripts/*.ps1` vs `.github/workflows/ci.yml` | **S2** | 至少把 `smoke-cli.ps1` 与 `test-observer-e2e.ps1` 接入 CI（Windows runner）；其余脚本在 `docs/reference/engineering.md` 登记为「手动验证」并说明触发时机 |
+| P2-2 | 前端两个插件零测试、无 ESLint | `apps/vscode`（无 test/spec、无 eslint 配置）、`apps/idea`（无 test） | **S2** | 优先给 VS Code 插件加 ESLint（`strict` 已有）+ 至少 1 个纯函数单测；IDEA 插件本轮只加 `buildPlugin` 到 CI，不补测试（避免范围膨胀） |
+| P2-3 | `fixtures/` 过于单薄，无法支撑回归 | `fixtures/*`（1–3 文件） | **S2** | 本轮**不扩充**（范围控制）；在 `docs/roadmap.md` 明确「fixtures 仅作冒烟，回归依赖真实项目」，避免被误认为覆盖度 |
+| P2-4 | `apps/idea` 的 CI 只 `compileKotlin`，不 `buildPlugin` | `ci.yml:66` vs `release.yml:90` | **S2** | CI 改为 `buildPlugin`，提前暴露打包问题 |
+| P3-1 | 工作目录残留 7 个历史 VSIX 与 `gitee-two-factor.png` | `apps/vscode/*.vsix`、根目录 png | **S3** | 已被 gitignore，**不入库**；执行时只做记录，不删除用户本地文件（列出清单交负责人自行清理） |
+| P3-2 | 仓库无 `deny.toml` / `clippy.toml` / `.cargo/config.toml` | 目录核查 | **S3** | 与 P1-3 合并处理；`clippy.toml` 非必需，不强加 |
+
+---
+
+## 5. 执行步骤
+
+### Step 1 · 修正对外承诺与安全口径（P0-1、P0-4、P0-5、P1-5）
+1. 改 `SECURITY.md`：安全报告渠道改为 GitHub Private Vulnerability Reporting，并保留「若未启用则用 GitHub Issue 私密联系维护者」的降级说明；把「不提供 Shell 自动化能力」改为精确表述（MCP 无 Shell；CLI `exec` 为用户显式调用、不受 policy 约束）。
+2. 改 `SUPPORT.md`：Issue/PR 指向 GitHub，Gitee 标注为镜像。
+3. 改 `README.md:93` 与 `docs/positioning.md:150`：统一为精确表述。
+4. 改 `README.md:9` 与 `docs/guide/quickstart.md:4`：若本轮不发布，删除「已发布的二进制」暗示，改为「当前无 Release，需从源码构建」，并给出版本号说明。
+5. 改 `docs/roadmap.md:34`：删除或改写失效的 `PLAN.md §9` 引用。
+6. 同步 `README.en.md` 中对应事实（只改事实，不改结构）。
+- **验收**：全仓 `git grep -n "任意 Shell\|Shell 自动化"` 全部为精确表述；`git grep -n "gitee" -- '*.md'` 仅出现在「镜像」语境；无「已发布二进制」类不实暗示。
+- **提交**：`fix(docs): 修正安全口径、支持渠道与发布状态表述`
+
+### Step 2 · 修复发布流水线（P0-2、P0-3、P1-2）
+1. `release.yml` 三个 job（cli / vscode / idea）与 `publish` job 的 `actions/checkout@v4` 增加 `ref: ${{ inputs.tag || github.ref }}`。
+2. 调换 `vscode` job 中 `pnpm/action-setup` 与 `setup-node` 的顺序，与 `ci.yml` 一致。
+3. `ci.yml` 增加 tag 触发：
+   ```yaml
+   on:
+     push:
+       branches: [main, master]
+       tags: ['v*']
+     pull_request:
+       branches: [main, master]
+   ```
+4. `release.yml` 增加 `verify` job（ubuntu + windows 矩阵）跑 `cargo test --workspace` 与 `pnpm run check && pnpm run compile`，并让 `cli` / `vscode` / `idea` / `publish` 全部 `needs: verify`。
+5. `ci.yml` 的 idea job 由 `compileKotlin` 改为 `buildPlugin`（P2-4）。
+- **验收**：`actionlint`（若可用）或人工逐行核对；`release.yml` 中所有 `checkout` 均含 `ref`；`pnpm/action-setup` 在 `setup-node` 之前；`publish` 的 `needs` 含 `verify`。
+- **提交**：`ci: 修复发布流水线 ref 与 pnpm 顺序并加入发布前测试门禁`
+- **不做**：不实际触发 workflow、不打 tag。
+
+### Step 3 · 补齐并核对 MCP 工具清单（P1-1）
+1. 在 `docs/reference/mcp-tools.md` 第 5 节「任务记忆与上下文」补入 `list_tasks`（用途：读取最近项目任务记录，limit 1–100）。
+2. 写一个一次性核对脚本（可放 `scripts/check-mcp-tools-doc.ps1` 并在文档中说明），从 `crates/cyclaw-mcp/src/lib.rs` 的 `tools()` 提取全部工具名（含 `fact_operation_tool()` 生成的 5 个），与文档中出现的工具名做集合对比。
+3. 确认差异为 0；若发现文档中出现非工具名（如 `allow_docs_apply`、`auto`），确认其为权限名/策略名而非工具，**保留不改**。
+- **验收**：脚本输出的「代码有而文档无」与「文档有而代码无（排除权限/策略名）」均为空。
+- **提交**：`docs: 补齐 MCP 工具清单中的 list_tasks 并加入核对脚本`
+- **不做**：不重写整份文档（现有分类与表述经核实正确）。
+
+### Step 4 · 工程护栏（P1-3、P1-4、P2-1、P2-2）
+1. 新增 `rust-toolchain.toml`：`[toolchain] channel = "1.96.0"` + `components = ["rustfmt","clippy"]`。
+2. `ci.yml` 增加 `msrv` job：`dtolnay/rust-toolchain@1.85` 跑 `cargo check --workspace`；**若失败，将 `Cargo.toml` 的 `rust-version` 提升到实际可通过的最低版本并在 CHANGELOG 说明**，不得保留未验证的 MSRV。
+3. `ci.yml` 增加 `audit` job：`rustsec/audit-check@v2`（或等价 action），依赖 `Cargo.lock`。
+4. 可选新增 `deny.toml`（许可白名单 MIT/Apache-2.0/BSD 等 + 禁止未知许可）；若依赖树复杂导致失败，**记录为未决问题而非强行放宽**。
+5. `ci.yml` 增加 `smoke` job（windows-latest）跑 `scripts/smoke-cli.ps1` 与 `scripts/test-observer-e2e.ps1`；若脚本在 CI 环境缺少前置条件而失败，**先如实记录失败原因**，再决定是修脚本还是标注为「仅本地手动」。
+6. VS Code 插件加 ESLint（`@typescript-eslint`）与 `lint` script，CI 执行 `pnpm run lint`；补 1 个纯函数单测（选无 VS Code API 依赖的模块）。
+7. `docs/reference/engineering.md` 登记所有验证脚本的用途、触发时机与「是否已接入 CI」。
+- **验收**：CI 包含 rust(fmt/clippy/test) × 3 OS、msrv、audit、vscode(check/lint/compile)、idea(buildPlugin)、smoke、security；`cargo test --workspace` 全绿；`pnpm run check && pnpm run lint && pnpm run compile` 通过。
+- **提交**：`ci: 增加 MSRV、依赖审计、冒烟测试与前端 lint 护栏`
+
+### Step 5 · 文档与路线图收口（P2-3、P3-1）
+1. `docs/roadmap.md`：把「fixtures 仅作冒烟」写入当前状态表；把 P0 项按本轮实际完成情况更新（安装矩阵、Release 状态）。
+2. `docs/positioning.md:154-164` 指标表：保持 5 项定义不变，在表下补一句「当前仅 3 项有实测口径，其中压缩比未观察到收益；详见 benchmarks.md」，确保不被误读。
+3. 记录工作目录残留文件清单（7 个 VSIX + `gitee-two-factor.png`），**不删除**，交负责人。
+4. 更新 `CHANGELOG.md`：新增 `## [Unreleased]` 段落，列出本轮修复（安全口径、发布流水线、MCP 文档、CI 护栏）；**不写 `0.2.1`/`0.3.0` 版本号**，由负责人发布时决定。
+- **验收**：全仓无失效相对链接；无绝对本地路径；`docs/roadmap.md` 无失效引用；`CHANGELOG` 有 Unreleased 段落。
+- **提交**：`docs: 收口路线图、指标说明与变更日志`
+
+### Step 6 · 回归验证与汇报
+1. `cargo test --workspace`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo fmt --all -- --check`。
+2. `apps/vscode`：`pnpm install --frozen-lockfile && pnpm run check && pnpm run lint && pnpm run compile`。
+3. `apps/idea`：`./gradlew buildPlugin`（Gradle 可用时）。
+4. 全仓链接检查、绝对路径检查、`gitee` 语境检查、工具名一致性检查（`comm` 差异为 0）。
+5. 逐项打勾 §7 检查表。
+6. 输出改动清单与待手动执行命令。
+- **提交**：`chore: 完成本轮回归校验`（若 Step 5 已含校验，可合并）
+
+---
+
+## 6. 冲突裁决表（遇到分歧以此为准）
+
+| 议题 | 裁决 | 依据 |
+|---|---|---|
+| 「不提供任意 Shell」是否成立 | **部分成立**：MCP 侧成立，CLI 侧不成立（`exec` 可执行任意命令且不受 policy 约束） | `crates/cyclaw-mcp/src/lib.rs:155-286` 无执行类工具；`crates/cyclaw-cli/src/main.rs:1008` 直接 spawn |
+| 是否要给 `exec` 加白名单/权限 | **本轮不加**。属新增功能，超出范围；记入 roadmap P2 | §2 边界 2 |
+| `create_fact` 等 5 个工具是否存在 | **存在**，由 `fact_operation_tool()` 生成 | `crates/cyclaw-mcp/src/lib.rs:266-270,299-303` |
+| MCP 工具数量 | **51**（46 字面量 + 5 生成）；文档已覆盖 50 个，仅缺 `list_tasks` | 同上 + `lib.rs:285` |
+| MCP Resources 文档是否需改 | **不需改**。文档所列 7 类与 `list_resources()` 实现一致 | `crates/cyclaw-mcp/src/lib.rs:1379-1428` |
+| `auto` 策略表述是否需改 | **不需改**。文档「不存在 `auto` 策略」正确 | `docs/reference/mcp-tools.md:78` |
+| 是否发布 v0.2.0 | **本轮不发布**，先修 P0-2/P0-3；发布由负责人手动决定 | §1 |
+| MSRV 写多少 | 以 `cargo check` 在 1.85 实测结果为准；失败就上调，**不得保留未验证声明** | P1-4 |
+| 基准是否要扩充 | **本轮不扩充**，只补「未测量」显式说明 | §3.7 |
+| `fixtures` 是否扩充 | **本轮不扩充**，只写清其定位 | P2-3 |
+| 文档与代码冲突时以谁为准 | **以代码为准**（延续上一轮裁决） | 上一轮冲突裁决 |
+
+---
+
+## 7. 验收检查表（Step 6 逐项打勾）
+
+| # | 检查项 | 判定方式 |
+|---|---|---|
+| 1 | 全仓无「cyClaw 不提供任意 Shell 能力」类不实表述 | `git grep -n "任意 Shell\|Shell 自动化"` 逐条核对 |
+| 2 | `SECURITY.md` / `SUPPORT.md` 的渠道指向 GitHub，Gitee 仅作镜像 | `git grep -n "gitee\|Gitee" -- '*.md'` |
+| 3 | README 与 quickstart 无「已发布二进制」不实暗示（或已完成发布） | 人工核对 `README.md:9`、`docs/guide/quickstart.md:4` |
+| 4 | `release.yml` 所有 `checkout` 含 `ref` | `grep -n -A3 "actions/checkout" .github/workflows/release.yml` |
+| 5 | `release.yml` 中 `pnpm/action-setup` 早于 `setup-node` | 人工核对 |
+| 6 | `ci.yml` 监听 `v*` tag，且 `release.yml` 的 `publish` 依赖测试 job | `grep -n "tags\|needs" .github/workflows/*.yml` |
+| 7 | MCP 工具文档与 `tools()` 完全一致（差异 0） | 脚本提取后 `comm` 对比 |
+| 8 | CI 含 MSRV、audit、smoke、vscode lint、idea buildPlugin | 读 `ci.yml` |
+| 9 | `rust-toolchain.toml` 存在且与 CI 版本一致 | `cat rust-toolchain.toml` |
+| 10 | `cargo test --workspace` 全绿；`cargo clippy -D warnings` 无警告；`cargo fmt --check` 通过 | 命令输出 |
+| 11 | `pnpm run check && pnpm run lint && pnpm run compile` 通过 | 命令输出 |
+| 12 | `CHANGELOG.md` 有 `[Unreleased]` 段落且未擅自定版本号 | 读文件 |
+| 13 | `docs/roadmap.md` 无失效引用（含旧 `PLAN.md §9`） | `git grep -n "PLAN.md"` |
+| 14 | 全仓无失效相对链接、无绝对本地路径（`D:/`、`C:\Users`） | 链接检查脚本 |
+| 15 | 未 push、未 tag、未建 Release | `git status`、`git tag`、`git log --oneline` |
+
+---
+
+## 8. 交付物清单
+
+**新增**
+- `rust-toolchain.toml`
+- `deny.toml`（可选，视 P1-3 结果）
+- `scripts/gen-mcp-tools-doc.ps1`（可选，若采用脚本生成）
+- `apps/vscode` 的 ESLint 配置与 1 个单测文件
+
+**修改**
+- `SECURITY.md`、`SUPPORT.md`、`README.md`、`README.en.md`
+- `docs/positioning.md`、`docs/roadmap.md`、`docs/guide/quickstart.md`、`docs/reference/mcp-tools.md`、`docs/reference/engineering.md`
+- `CHANGELOG.md`、`Cargo.toml`（仅 `rust-version`，视实测）
+- `.github/workflows/ci.yml`、`.github/workflows/release.yml`
+- `apps/vscode/package.json`（新增 `lint` script 与 devDeps）
+
+**删除**：本轮**不删除任何文件**。
+
+---
+
+## 9. 汇报格式（执行窗口必须按此输出）
+
+1. **完成情况**：Step 1–6 逐项「已完成 / 部分完成 / 未完成」，未完成必须写原因。
+2. **改动清单**：新增 / 修改 / 删除 / 改名，分组列出完整路径。
+3. **验证结果**：`cargo test`、`clippy`、`fmt`、`pnpm check/lint/compile`、`gradle buildPlugin`、链接检查、工具名一致性检查——每项给命令与结论。
+4. **未决问题**：实测失败项、范围外发现、需负责人决策项。
+5. **待手动执行**：push / tag / Release / 网页端启用 Private Vulnerability Reporting / 仓库 description 与 topics / 清理本地残留 VSIX 与 png——**只列命令，不执行**。
+
+---
+
+## 10. 给执行窗口的提示词（可直接复制）
 
 ```text
-cyClaw/
-  README.md                     # 重排：价值 → 对比 → 5 分钟上手 → 能力 → 边界 → 路线图
-  README.en.md                  # 英文版，顶部双向语言切换
-  CHANGELOG.md                  # 新增 0.2.0 条目
-  LICENSE / SECURITY.md / PRIVACY.md / SUPPORT.md / CONTRIBUTING.md / CODE_OF_CONDUCT.md
-  docs/
-    README.md                   # 文档入口与导航（新增）
-    positioning.md              # 定位 v1.0（唯一口径来源）
-    roadmap.md                  # 当前状态 + 下一步（真实）
-    architecture.md             # 架构入口，与真实 crate 一致
-    guide/
-      quickstart.md             # 5 分钟上手（从 操作文档.md 提取）
-      agent-setup.md            # Codex / Claude Code / Skills / Hooks 安装
-      agent-integrations.md     # 原 cyclaw-agent-integrations-v0.1.md
-      environment-setup.md      # 原 cyclaw-environment-setup-v0.1.md
-      release.md                # 原 release-guide.md
-    reference/
-      knowledge-operations.md   # 原 cyclaw-knowledge-operations-v0.1.md
-      dependencies.md           # 原 dependencies.md
-      cli.md                    # CLI 命令速查（新增，可从 README 提取）
-      mcp-tools.md              # MCP 工具与 resources 清单（新增）
-      engineering.md            # 测试计划 + 风险控制 + fixture 要求（从 implementation-plan 提取）
-    design/
-      adr-001-rust-core.md      # 选型理由（从 tech-architecture 提取，≤80 行）
-      agent-runtime.md          # 原 cyclaw-agent-runtime-design-v0.1.md（删自动写入段）
-      observability.md          # 原 cyclaw-observability-v0.1.md
-      reliability.md            # 原 cyclaw-reliability-v0.1.md
-    portfolio/
-      interview-drill.md        # 原 cyclaw-agent-interview-drill-v0.1.md（修链接）
-    benchmarks.md               # 可复现基准结果（Step 5）
+你要执行一份已定稿的方案，不要重新设计方案。
+
+【第一步】完整阅读 D:/Git/Job Search Preparation/cyClaw/PLAN.md（本文件，PLAN v2）
+所有调研已完成，§3 的事实可直接采信，不要重复调研。上一轮定位/文档方案已执行完毕，
+本轮是产品与工程优化，以本文件为唯一依据。
+
+【项目背景】
+cyClaw 是面向 Coding Agent 的本地项目记忆与知识治理层（Rust workspace 13 crate + MCP + VS Code/IDEA 插件 + Skills）。
+上一轮已统一定位与文档口径（HEAD a9c7983）。本轮要解决：
+1) 安全表述不实——文档称「不提供任意 Shell 能力」，但 CLI 的 exec 子命令可执行任意命令且不受 policy 约束；
+2) 发布流水线有真实缺陷——workflow_dispatch 的 tag 输入未用于 checkout（会构建错误 commit），
+   vscode job 的 setup-node 早于 pnpm/action-setup（与 ci.yml 注释相悖），且发布流程可绕过全部测试；
+3) 对外宣称 0.2.0 与「已发布二进制」，但仓库 0 个 tag、无 Release；
+4) SECURITY.md / SUPPORT.md 的报告与支持渠道仍指向 Gitee，与「GitHub 为主仓库」冲突；
+5) docs/reference/mcp-tools.md 覆盖 50/51 个工具，唯一遗漏 list_tasks（Resources 与 auto 策略表述经核实正确，不要改）；
+6) 工程护栏缺失——无 rust-toolchain.toml、MSRV 1.85 从未验证、无 cargo audit、9 个验证脚本未接入 CI、
+   两个前端插件零测试且 VS Code 插件无 ESLint。
+
+【你的任务】
+严格按 PLAN.md 的 Step 1 → Step 6 顺序执行。
+Step 1 修正安全口径/支持渠道/发布状态表述（不改代码）
+Step 2 修复 release.yml 的 ref 与 pnpm 顺序，ci.yml 加 tag 触发与发布前测试门禁
+Step 3 补齐 MCP 工具清单中的 list_tasks，并用脚本核对工具名集合差异为 0（不要重写整份文档）
+Step 4 增加 rust-toolchain.toml、MSRV job、cargo audit、smoke job、VS Code ESLint 与 1 个单测、idea buildPlugin
+Step 5 收口 roadmap / positioning 指标说明 / CHANGELOG Unreleased
+Step 6 回归验证 + 逐项打勾 §7 检查表 + 汇报
+
+【必须遵守的硬边界（违反即失败）】
+- 不改变产品语义：不改知识治理五操作、Fact Ledger 语义、上下文编译算法、.cyclaw/ 存储格式
+- 不新增功能：本轮只做修复与护栏；不给 exec 加白名单（属新功能，进 roadmap）
+- 不引入新运行时依赖（CI/开发期工具需说明）
+- 不改许可证（保持 MIT）
+- 不 push、不打 tag、不创建 Release、不改网页端设置
+- 不编造数据：指标必须实测并附复现命令；MSRV 必须以 cargo check 实测为准，失败就上调 rust-version
+- 本轮不删除任何文件
+- 每步单独 commit；每步完成后 cargo test --workspace 必须全绿
+
+【冲突裁决（遇到分歧以此为准）】
+- 「不提供任意 Shell」只在 MCP 侧成立；CLI 的 exec 是用户显式调用的命令包装器，不受 policy 约束。
+  统一表述为「MCP 不提供任意 Shell 或任意文件写入；CLI 的 exec 为用户显式调用，仅记录执行结果」。
+- create_fact / update_fact / merge_facts / supersede_fact / delete_fact 确实存在（lib.rs:266-270 由
+  fact_operation_tool 生成）；MCP 工具总数为 51，文档已覆盖 50 个，仅缺 list_tasks。
+- docs/reference/mcp-tools.md 的 Resources 章节与 auto 策略表述经核实正确，不要修改。
+- 本轮不发布 v0.2.0：把「已发布的二进制」改为「当前无 Release，需从源码构建」。
+- 文档与代码冲突时以代码为准。
+- 基准不扩充；fixtures 不扩充；只补「未测量」的显式说明。
+
+【验证要求】
+cargo test --workspace 全绿；cargo clippy --workspace --all-targets -- -D warnings 无警告；
+cargo fmt --all -- --check 通过；apps/vscode 跑 pnpm install --frozen-lockfile && pnpm run check &&
+pnpm run lint && pnpm run compile；Gradle 可用时跑 apps/idea 的 buildPlugin；
+全仓无失效相对链接、无绝对本地路径（D:/ 等）；MCP 工具名文档与代码 comm 差异为 0。
+最后用 PLAN.md §7 的 15 项检查表逐项打勾。
+
+【汇报格式】
+严格按 PLAN.md §9 输出：完成情况 / 改动清单（新增·修改·删除·改名）/ 验证结果 /
+未决问题 / 待我手动执行的命令（你不要执行）。
 ```
 
-已删除（`git rm`，历史保留）：`docs/cyclaw-positioning-v0.1.md`、`docs/cyclaw-implementation-plan-v0.1.md`、`docs/cyclaw-tech-architecture-v0.1.md`、`docs/changelog.md`、`操作文档.md`。
-
 ---
 
-## 5. 定位基线（必须照此统一口径；措辞可微调，但五处必须一致）
+## 11. 附录：本轮不做但应登记的事项
 
-### 5.1 一句话定位（唯一版本）
-> **cyClaw 是面向 Coding Agent 的本地项目记忆与知识治理层：任务开始前编译有来源、受预算的上下文，任务结束后把项目变化沉淀为可审计、可撤销的知识 Patch，防止项目文档随 AI 编码不断熵增。**
-
-### 5.2 30 秒电梯陈述
-> Codex、Claude Code 这类工具很会写代码，但记不住项目为什么这样写：跨会话的决策、踩过的坑、已经失效的约定会反复丢失，文档越追加越乱。cyClaw 在旁路持续观察文件、Git 和测试变化，把它们变成有证据的项目事实；任务开始时只给 Agent 最相关的上下文，任务结束时用可 diff、可撤销的 Patch 治理知识（新增/更新/合并/取代/删除），而不是再追加一段文档。数据默认留在项目本地 `.cyclaw/`，不联网也能用。
-
-### 5.3 ICP（目标用户）
-- 长期维护多模块项目、频繁使用 Codex / Claude Code / Cursor 的**个人开发者与小团队**
-- 已经有 `docs/`、`CLAUDE.md`、`AGENTS.md`，但内容与代码漂移、重复、过期
-- 经历过「同一个坑被 AI 重复踩」「文档越写越多没人看」
-- 愿意用 CLI / MCP / 编辑器插件，不要求开箱即用 GUI
-
-### 5.4 非 ICP（明确不服务）
-- 一次性脚本、demo、比赛项目
-- 需要云端同步、团队权限、多人实时协作 SaaS 的场景（当前阶段不做）
-- 希望 AI 自动改业务代码或自动重写文档的用户
-- 需要零配置图形界面的非技术用户
-
-### 5.5 三个差异化（每条必须能对应到代码/文档证据）
-| 差异化 | 内涵 | 证据锚点 |
+| 事项 | 归属 | 说明 |
 |---|---|---|
-| 本地优先、默认不联网 | 知识、索引、事件、trace 全部在项目 `.cyclaw/`；模型调用与联网需显式授权 | `PRIVACY.md`、`crates/cyclaw-policy` |
-| 可审计、可撤销的写入 | 一切文档/Fact 变更都是 Patch + 事件 + 指纹校验，可 preview/apply/revert | `crates/cyclaw-core` apply/revert、`docs/reference/knowledge-operations.md` |
-| 跨 Agent 事实一致 | 通过 stdio MCP + Skills 让 Codex / Claude Code / Cursor / VS Code / IDEA 共用同一份项目事实 | `crates/cyclaw-mcp`、`skills/`、`apps/` |
-
-### 5.6 反定位（明确不做什么）
-- 不改业务源码（只写 `docs/` 与 `.cyclaw/`，且受权限与路径策略约束）
-- 不做第二个通用 Coding Agent，不做代码生成
-- **不存在自动写入文档的路径**（无 `auto` 策略、无 `allow_auto_apply_docs`）
-- 当前阶段不做云端同步、团队协作、插件市场、桌面客户端
-
-### 5.7 术语与命名规范
-| 规范项 | 统一写法 |
-|---|---|
-| 产品名 | `cyClaw`（句首/标题可用 CyClaw，正文一律 cyClaw） |
-| 二进制 / 命令 / crate / 配置目录 | `cyclaw`、`cyclaw-*`、`.cyclaw/`（保持现状，不改） |
-| VS Code 扩展 id | `cyclaw-vscode`（保持现状，不改） |
-| GitHub 仓库 | `qinchuandawang/cyClaw`（主） |
-| Gitee 仓库 | `zhu-chengyuu/cy-claw`（镜像，slug 不改） |
-| hero 概念 | **项目记忆治理**（Project Memory Governance） |
-| 支撑概念 | Fact Ledger、上下文编译、Observer、Patch 生命周期、知识治理五操作 |
-| 运行时策略 | 仅 `observe` / `review` / `smart`（**禁止再出现 auto**） |
-
-### 5.8 指标（必须能被 Step 5 测量或明确标注未测量）
-1. 上下文 token 压缩比（编译后上下文 token / 全量相关文档 token）
-2. 同一问题被重复探索的次数（跨会话）
-3. 发现的冲突 / 失效 / 重复知识数量
-4. Patch 接受率（applied / generated）
-5. 新会话恢复项目上下文的耗时
+| 给 `cyclaw exec` 加命令白名单或 policy 开关 | roadmap P2 | 属新增功能；本轮仅修正表述 |
+| 非 Windows 平台 VSIX | roadmap P0（已有） | 需跨平台打包链路，本轮不碰 |
+| 扩充基准到真实开源项目 | roadmap P1（已有） | 需人工对照实验，本轮不做 |
+| 扩充 `fixtures/` | roadmap P2 | 本轮只写清定位 |
+| 拆分 `cyclaw-memory/src/lib.rs`（4142 行） | roadmap P2 | 纯重构，无功能收益，本轮不做 |
+| IDEA 插件补测试 | roadmap P2 | 本轮只把 `buildPlugin` 接入 CI |
+| GitHub 仓库 description / topics | 待手动 | 网页端操作 |
+| 启用 GitHub Private Vulnerability Reporting | 待手动 | `SECURITY.md` 改写依赖此开关 |
+| 清理本地 7 个历史 VSIX 与 `gitee-two-factor.png` | 待手动 | 已被 gitignore，不入库 |
 
 ---
 
-## 6. 文档处置清单（逐条执行，先提取后删除）
+## 12. 执行结果（2026-12-06）
 
-> 规则：**提取 → 单独提交 → `git rm` → 修链接 → 验证**。若某文档「唯一有效内容」无法证明价值，直接删除，不必强行提取。
+### 完成状态
 
-| # | 当前路径 | 动作 | 目标路径 | 理由与提取要求 |
-|---|---|---|---|---|
-| 1 | `docs/cyclaw-positioning-v0.1.md` | 提取后删除 | `docs/positioning.md` | 文件名 v0.1 / 内容 v0.4 冲突；被新定位取代。**必须保留**：五种知识治理操作表、四类记忆模型、上下文编译要求、产品指标（§9） |
-| 2 | `docs/cyclaw-implementation-plan-v0.1.md` | 提取后删除 | `docs/roadmap.md` + `docs/reference/engineering.md` | 第 20 节「下一步」与提交历史矛盾；阶段状态大面积过期。**必须保留**：测试计划（§16）、风险与控制（§17）、fixture 要求（§16.2）、当前真实状态（改写为 roadmap） |
-| 3 | `docs/cyclaw-tech-architecture-v0.1.md` | 提取后删除 | `docs/design/adr-001-rust-core.md` | 描述不存在的 `packages/`、`apps/desktop`；漏 `cyclaw-memory`/`apps/idea`/`skills/`；已被 `docs/architecture.md` 取代。**只保留**：为什么 Rust core（§4 语言对比结论 + §8/§9 取舍），压缩到 ≤80 行 |
-| 4 | `docs/changelog.md` | 直接删除 | — | 兼容桩，与根 `CHANGELOG.md` 重复。代码中仅以**字符串**出现（`crates/cyclaw-change-radar/src/lib.rs:405,445`、`crates/cyclaw-knowledge/src/lib.rs:314`），删文件不影响编译；删后必须 `cargo test` 验证 |
-| 5 | `操作文档.md` | 提取后删除 | `docs/guide/quickstart.md` + `docs/guide/agent-setup.md` + `apps/vscode/README.md` | 与 README 重叠；开发态/使用态混杂；含本地绝对路径。**必须保留**：VSIX 打包步骤、插件配置项（`cyclaw.useCargoRun` / `cyclaw.command` / `cyclaw.autoWatch` / `cyclaw.watchDebounceMilliseconds`）、Skills 与 Git Hook 安装、五种治理操作 CLI 示例 |
-| 6 | `docs/cyclaw-agent-integrations-v0.1.md` | 改名移动 | `docs/guide/agent-integrations.md` | 去版本后缀 |
-| 7 | `docs/cyclaw-environment-setup-v0.1.md` | 改名移动 | `docs/guide/environment-setup.md` | 去版本后缀 |
-| 8 | `docs/cyclaw-knowledge-operations-v0.1.md` | 改名移动 | `docs/reference/knowledge-operations.md` | 去版本后缀；核对 `allow_docs_apply` 表述与代码一致 |
-| 9 | `docs/cyclaw-agent-runtime-design-v0.1.md` | 改名移动 + 删段 | `docs/design/agent-runtime.md` | **删除 204-213 行**（`allow_auto_apply_docs` / `auto_apply_min_confidence` 已不存在，见 §3.5） |
-| 10 | `docs/cyclaw-observability-v0.1.md` | 改名移动 | `docs/design/observability.md` | — |
-| 11 | `docs/cyclaw-reliability-v0.1.md` | 改名移动 | `docs/design/reliability.md` | — |
-| 12 | `docs/cyclaw-agent-interview-drill-v0.1.md` | 改名移动 + 修链接 | `docs/portfolio/interview-drill.md` | 求职资产，非产品文档。**必须修**：第 226 行绝对路径链接 → 相对链接指向 `../positioning.md`；保留其「Observer 不自动写文档」的正确结论 |
-| 13 | `docs/dependencies.md` | 改名移动 | `docs/reference/dependencies.md` | — |
-| 14 | `docs/release-guide.md` | 改名移动 | `docs/guide/release.md` | — |
-| 15 | `docs/architecture.md` | 保留并更新 | `docs/architecture.md` | 作为架构入口：补 `cyclaw-memory`、Observer/trace/retry、`apps/idea`、`skills/`；修掉指向被删/改名文档的链接（第 47 行） |
-| 16 | `skills/cyclaw-project-knowledge/SKILL.md` | 修正内容 | 同路径 | 删除 `Auto` 策略条目（第 26-31 行），与 `set_runtime_strategy` 的 `observe/review/smart` 对齐 |
-| 17 | `apps/vscode/README.md` | 核实并修正 | 同路径 | 第 85-87 行「自动文档模式」：先在 `apps/vscode/src/**` 与 CLI 中核实是否仍存在；不存在则删除 |
-| 18 | `gitee-two-factor.png` | 本地删除（可选） | — | 未跟踪 + 已忽略的本地残留 |
-| 19 | — | 新增 | `docs/README.md` | 文档导航入口（四类目录 + 阅读顺序 + 「哪份是权威」） |
-| 20 | — | 新增 | `docs/reference/cli.md`、`docs/reference/mcp-tools.md` | 从 README 与代码提取，避免 README 过长 |
+| Step | 状态 | 提交 |
+|---|---|---|
+| 1 安全口径与对外承诺 | 已完成 | `28c830d` |
+| 2 发布流水线修复 | 已完成 | `b7f2090` |
+| 3 MCP 工具清单 | 已完成 | `8854e61` |
+| 4 工程护栏 | 已完成 | `90eb604` |
+| 5 文档收口 | 已完成 | `cddcf92` |
+| 6 回归验证与汇报 | 已完成 | 本文件记录 |
 
----
+### 与方案的偏差（均已按裁决处理）
 
-## 7. 分步执行（每步含验收标准，必须逐步通过）
+1. **MSRV 由 1.85 改为 1.88**：实测 1.85/1.86/1.87 均失败（`icu_* 2.2.0` 要求 1.86；`let_chains` 在 2024 edition 需 1.88），1.88 通过。按 §6「以实测为准，不得保留未验证声明」裁决更新 `Cargo.toml`。
+2. **前端护栏按用户抉择执行**：用户确认「ESLint + 轻量单测」。抽 `permissionEnabled` / `permissionLabel` / `secretKey` 到 `apps/vscode/src/logic.ts`（结构类型，无 vscode 依赖），补 6 个 Node 内置 test runner 单测；新增 `eslint.config.mjs`；pnpm 11 需在 `pnpm-workspace.yaml` 配 `allowBuilds.esbuild: true`。
+3. **额外修正**：`docs/roadmap.md:52`、`docs/reference/engineering.md`、`docs/positioning-audit-2026-12.md:69` 三处同类失效引用/表述（方案未列，属同一问题，一并修正）。
 
-### Step 1 · 定位诊断报告
-- 产出：`docs/positioning-audit-2026-12.md`（**保留为历史记录**，不删除）
-- 内容：五层问题清单（定位 / 叙事证据 / 文档架构 / 仓库元数据 / 验证演进），每条含严重度、证据路径+行号、建议动作、是否本轮修复
-- 直接复用本 PLAN §3 的事实，不必重新调研；补充执行中新发现的问题
-- **验收**：报告中每条问题都能在仓库里找到对应文件与行号
+### 验证结果
 
-### Step 2 · 定位重写 v1.0
-- 产出：`docs/positioning.md`（结构见附录 A）
-- 必须包含：§5 的全部内容 + 五种治理操作表 + 四类记忆 + 上下文编译要求 + 竞品对比矩阵（附录 B）+ 指标与验证方式 + 术语表 + 「本文档是唯一定位口径来源」声明
-- **验收**：`README.md` 首屏、`apps/vscode/package.json` description、`apps/idea` plugin.xml description、`CHANGELOG.md`/Release Notes 四处表述与 §5.1 完全一致（用 §9 检查表逐项打勾）
+- `cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets -- -D warnings` 通过。
+- `cargo test --workspace`：**最终两次全量运行全绿**（109 个测试）。首次运行出现 1 次 `cyclaw-memory::tests::concurrent_apply_allows_only_one_writer` 偶发失败（期望 1 个写入者成功，实际 2 个），单独重跑 3 次均通过——判定为 flaky，**未修**（超出本方案边界，见未决问题）。
+- `cargo +1.88.0 check --workspace` 通过；`cargo +1.87.0 check --workspace` 失败（确认 1.88 为最低版本）。
+- 前端：`pnpm run check` / `lint` / `test`（6/6）/ `compile` 全部通过。
+- IDEA：`./gradlew.bat buildPlugin --offline` **BUILD SUCCESSFUL**（14 tasks）。
+- MCP 工具核对脚本：代码 51 / 文档 51，差异 0，退出码 0。
+- 文档：106 个相对链接 0 失效；绝对路径 0；无失效 `PLAN.md §9` 引用。
 
-### Step 3 · 文档信息架构重构
-- 按 §6 清单执行；建立 `docs/{guide,reference,design,portfolio}/`
-- 提取内容时保留原文事实，只做重组与去重，**不得改变技术结论**
-- 全仓断链修复：检索所有指向被删/改名文件的链接（`README.md`、`docs/architecture.md:47`、`docs/portfolio/interview-drill.md:226`、`操作文档.md`、`apps/*/README.md`、`scripts/**`）
-- **验收**：
-  - `docs/` 下不再出现「描述不存在模块」和「下一步已完成」的矛盾
-  - 全仓无失效相对链接（用 `grep -rn "](\.\?/" docs README.md apps/*/README.md` + 人工核对，或写一次性脚本检查链接目标是否存在）
-  - 所有保留文档顶部有统一状态头：`状态：现行 / 归档`、`最后核对：2026-12-06`
+### 未决问题
 
-### Step 4 · 对外物料与仓库元数据
-- `README.md` 重排为：定位一句话 → 解决什么问题（3 条痛点）→ 与替代方案对比表 → 5 分钟快速开始 → 能力清单 → 安全与边界 → 路线图 → 文档导航 → 贡献/许可
-- 新增 `README.en.md`，两份顶部互相链接（`[中文](README.md) | [English](README.en.md)`）
-- 元数据改为 GitHub（§3.6 的 6 行 + README clone 地址）；README 与 `docs/README.md` 明确「GitHub 为主仓库，Gitee 为镜像」
-- 品牌命名按 §5.7 统一；Gitee slug `cy-claw` 保持不变，仅在文档中说明
-- 版本：`0.1.6` → **`0.2.0`**
-  - 需同步：`Cargo.toml:20`、`apps/vscode/package.json:5`、`apps/idea/build.gradle.kts:8`
-  - `CHANGELOG.md` 新增 `[0.2.0] - 2026-12-06` 条目，分「新增 / 变更 / 修复 / 文档 / 已知限制」，如实描述 0.1.6 之后的提交与本次文档重构
-  - 执行 `cargo check` 刷新 `Cargo.lock`
-  - **不要打 tag、不要 push**
-- **验收**：从 GitHub 首页进入，30 秒内能回答「是什么 / 为什么用 / 怎么装」；六处元数据均指向 GitHub
+1. **flaky 测试**：`cyclaw-memory::tests::concurrent_apply_allows_only_one_writer` 在全量并行下偶发失败（首次 1/3 概率，后续 2 次全量均通过）。修复需改测试同步逻辑，属产品代码变更，超出本方案边界；建议下一轮排查。
+2. **CI 未实跑**：GitHub Actions 需 push 后才能验证（尤其 `rustsec/audit-check@v2` 权限、`smoke` job 的 Windows 环境、`msrv` job 的 `RUSTUP_TOOLCHAIN` 覆盖）。已在本地逐项静态核对结构与依赖引用，无悬空引用。
+3. **依赖漂移风险**：`rustsec/audit-check` 会在新漏洞公告时使 CI 失败，属预期行为。
 
-### Step 5 · 证据与度量
-- 目标：把「减少熵增 / 上下文编译」从主张变成可复现证据
-- 以 `scripts/evaluate-task-memory.ps1` 为种子，扩展为一个**可重复执行的基准脚本**（不新增第三方依赖），在 `fixtures/` 上运行，输出 `docs/benchmarks.md`
-- 必须测量的指标见 §5.8；每个数字必须附「复现命令 + 运行环境（OS / Rust 版本 / fixture 名称）」
-- 无法可靠测量的指标，写「未测量（原因）」，**严禁估算或编造**
-- `docs/benchmarks.md` 顶部写明「样本为仓库自带 fixtures，非生产项目，结论仅作数量级参考」
-- **验收**：README 中出现的每个数字都能用文档里的一条命令复现
+### 待负责人手动执行（我没有执行）
 
-### Step 6 · 落地清单与回归检查
-- 产出：改动文件清单（新增 / 修改 / 删除 / 改名）+ 关键 diff 摘要 + 未决问题
-- 执行回归：
-  - `cargo test`（必须全绿）
-  - `cargo clippy --all-targets`（若仓库已有该配置；无则跳过并说明）
-  - `apps/vscode`：`pnpm install && pnpm run check && pnpm run compile`
-  - `apps/idea`：仅在 Gradle 可用时执行 `gradlew.bat buildPlugin`，否则记录跳过原因
-  - 断链检查、定位一致性检查表（§9）
-- 本地提交：按 Step 分 6 个 commit，message 用中文 Conventional Commits（`docs:` / `chore:` / `feat(docs):`）
-- **验收**：给出 `git log --oneline -8`、`git status` 干净、并附上「push 与 tag 命令」（不执行）
-
----
-
-## 8. 冲突裁决表（执行时遇到分歧以此为准）
-
-| 冲突 | 裁决 |
-|---|---|
-| 「是否支持自动写文档」 | **不支持**。代码为准：`AutomationPolicy` 为空结构体；`set_runtime_strategy` 仅 observe/review/smart 且描述声明不会自动写入文档；写入受 `allow_docs_apply`（默认 false）约束 |
-| 「Auto 策略是否存在」 | **不存在**，从 SKILL.md 与所有文档中删除 |
-| 定位以哪份为准 | 新 `docs/positioning.md` 为唯一口径；旧 positioning / implementation-plan / tech-architecture 提取后删除 |
-| 架构以哪份为准 | `docs/architecture.md`（更新后）；`tech-architecture` 只留 ADR |
-| 变更记录以哪份为准 | 根 `CHANGELOG.md`；`docs/changelog.md` 删除 |
-| 上手说明以哪份为准 | `docs/guide/quickstart.md` + `docs/guide/agent-setup.md`；`操作文档.md` 删除 |
-| 主仓库 | GitHub；Gitee 为镜像 |
-| 版本号 | 0.2.0（0.1.6 之后有 13 个未发布提交，含新 MCP 工具与存储格式演进） |
-| 面试稿是否保留 | 保留，移到 `docs/portfolio/`，并修掉绝对路径链接 |
-
----
-
-## 9. 定位一致性检查表（Step 6 必须逐项打勾）
-
-| # | 检查项 | 位置 | 通过标准 |
-|---|---|---|---|
-| 1 | 一句话定位一致 | `README.md` 首屏 / `docs/positioning.md` §1 / `apps/vscode/package.json` description / `apps/idea` plugin.xml description / `CHANGELOG.md` 0.2.0 摘要 | 五处语义一致，无「观察器」「守门人」「维护层」等旧表述 |
-| 2 | 策略枚举一致 | `skills/*/SKILL.md` / `docs/design/agent-runtime.md` / `docs/positioning.md` | 只出现 observe / review / smart |
-| 3 | 无自动写入表述 | 全仓 `*.md` 检索 `自动写入`、`auto_apply`、`allow_auto_apply_docs`、`Auto` 策略 | 仅在「明确不存在」语境出现 |
-| 4 | 仓库链接一致 | `Cargo.toml` / `package.json` / `plugin.xml` / `README.md` / `docs/**` | 全部指向 GitHub；Gitee 仅在「镜像」语境出现 |
-| 5 | 版本号一致 | `Cargo.toml` / `apps/vscode/package.json` / `apps/idea/build.gradle.kts` / `CHANGELOG.md` | 均为 0.2.0 |
-| 6 | 无失效链接 | 全仓相对链接 | 目标文件均存在 |
-| 7 | 无幽灵模块 | 全仓 `*.md` 检索 `packages/`、`apps/desktop`、`Tauri` | 仅在 ADR 的「未采用/后置」语境出现 |
-| 8 | 命名一致 | 全仓 | 产品名 cyClaw；代码标识 cyclaw；无第四种写法 |
-| 9 | 指标可复现 | `README.md` / `docs/benchmarks.md` | 每个数字附复现命令 |
-| 10 | 无绝对本地路径 | 全仓 `*.md` | 不出现 `D:/`、`/D:/Git`、`C:\Users` 等 |
-
----
-
-## 10. 交付物清单（执行完成后必须存在）
-
-1. `docs/positioning-audit-2026-12.md`
-2. `docs/positioning.md`
-3. `docs/roadmap.md`
-4. `docs/README.md`
-5. `docs/architecture.md`（更新）
-6. `docs/guide/{quickstart,agent-setup,agent-integrations,environment-setup,release}.md`
-7. `docs/reference/{knowledge-operations,dependencies,cli,mcp-tools,engineering}.md`
-8. `docs/design/{adr-001-rust-core,agent-runtime,observability,reliability}.md`
-9. `docs/portfolio/interview-drill.md`
-10. `docs/benchmarks.md`
-11. `README.md`（重排）+ `README.en.md`
-12. `CHANGELOG.md`（0.2.0 条目）
-13. 元数据 6 处 + README clone 地址已指向 GitHub
-14. `skills/cyclaw-project-knowledge/SKILL.md` 已删 Auto
-15. `apps/vscode/README.md` 已核实/修正自动文档段
-16. 6 个本地 commit；未 push、未 tag
-
----
-
-## 11. 汇报格式（执行窗口必须按此输出）
-
-```text
-## 完成情况
-- Step 1..6：完成 / 部分完成（原因）
-
-## 改动清单
-- 新增：<路径列表>
-- 修改：<路径列表>
-- 删除：<路径列表>
-- 改名：<旧 → 新>
-
-## 验证结果
-- cargo test：通过 / 失败（摘要）
-- pnpm check & compile：通过 / 失败
-- gradle buildPlugin：通过 / 跳过（原因）
-- 断链检查：通过 / 剩余问题
-- 定位一致性检查表：10/10 或列出未通过项
-
-## 未决问题（需要负责人决策）
-- ...
-
-## 待负责人手动执行（我没有执行）
+```bash
 git push github main
+# 确认发布内容后再打 tag（会触发 release.yml，现已含 verify 门禁）
 git tag v0.2.0 && git push github v0.2.0
 ```
 
----
-
-## 附录 A · `docs/positioning.md` 骨架
-
-```markdown
-# cyClaw 产品定位 v1.0
-
-> 本文档是 cyClaw 定位的唯一口径来源。README、插件描述、Release Notes 必须与本文一致。
-
-## 1. 一句话定位
-## 2. 30 秒电梯陈述
-## 3. 目标用户（ICP）
-## 4. 明确不服务的用户（非 ICP）
-## 5. 解决的核心问题（含三条痛点）
-## 6. 三个差异化（附证据锚点）
-## 7. 反定位：我们不做什么
-## 8. 与替代方案的对比（见附录 B）
-## 9. 五种知识治理操作
-## 10. 四类项目记忆
-## 11. 上下文编译原则
-## 12. 运行时策略（observe / review / smart）
-## 13. 安全与权限边界
-## 14. 指标与验证方式
-## 15. 术语表
-## 16. 变更记录
-```
-
-## 附录 B · 竞品对比矩阵骨架（必须基于公开文档，未实测需标注）
-
-| 维度 | cyClaw | CLAUDE.md / AGENTS.md | Cursor Rules | 云端记忆服务（如 Mem0 类） | repo-map 类上下文工具 |
-|---|---|---|---|---|---|
-| 数据位置 | 项目本地 `.cyclaw/` | 仓库内 Markdown | 仓库/编辑器内 | 云端 | 本地 |
-| 是否自动写文档 | 否（Patch 显式应用） | 需人工/Agent 手动维护 | 手动 | 视产品而定 | 不适用 |
-| 知识治理（合并/取代/删除） | 五操作一等能力 | 无 | 无 | 部分有 | 无 |
-| 证据与可审计 | Fact 证据 + 事件 + 可撤销 | 无 | 无 | 视产品而定 | 无 |
-| 跨 Agent 复用 | MCP + Skills，跨工具 | 需各工具分别配置 | 绑定编辑器 | 视产品而定 | 视工具而定 |
-| 联网依赖 | 默认不联网 | 不需要 | 不需要 | 需要 | 不需要 |
-
-> 填写要求：每一格要么给出官方文档依据，要么标注「未实测 / 以官方文档为准」。禁止臆测竞品能力。
-
-## 附录 C · `README.md` 新结构骨架
-
-```markdown
-[中文](README.md) | [English](README.en.md)
-
-# cyClaw
-> 一句话定位（与 docs/positioning.md §1 完全一致）
-
-## 解决什么问题
-## 与替代方案的对比
-## 5 分钟快速开始
-## 能力清单
-## 安全与边界
-## 路线图
-## 文档导航
-## 贡献与许可
-```
-
-## 附录 D · 基准指标定义（Step 5 用）
-
-| 指标 | 定义 | 采集方式 |
-|---|---|---|
-| 上下文 token 压缩比 | 编译后上下文 token ÷ 相关文档全量 token | `cyclaw task context --budget-tokens N` 与全量拼接对比 |
-| 重复探索次数 | 同一问题在不同会话被重复检索/提问的次数 | 固定脚本在 fixtures 上跑多轮任务 |
-| 冲突/失效/重复发现数 | 对账报告中的 duplicate / conflict / stale 条数 | `cyclaw task reconcile` 输出 |
-| Patch 接受率 | applied ÷ generated | `.cyclaw/doc-patches/` 状态统计 |
-| 新会话恢复耗时 | 从会话开始到拿到可用上下文的时间 | 脚本计时（含/不含模型调用分别记录） |
+网页端待办：启用 GitHub Private Vulnerability Reporting、设置仓库 description / topics、清理本地残留的 7 个历史 VSIX 与 `gitee-two-factor.png`。
