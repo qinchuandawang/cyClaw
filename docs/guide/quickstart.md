@@ -1,9 +1,9 @@
 # 5 分钟快速开始
 
 > 状态：现行。最后核对：2026-12-06。
-> 前提：本机已有 Rust 1.85+ 与 Git；或使用已发布的 `cyclaw` 二进制。
+> 前提：本机已有 Rust 与 Git。**当前无 GitHub Release，需从源码构建**（仓库尚未打 `v0.2.0` tag）；发布后可直接下载预编译二进制，届时本节会同步更新。
 
-## 1. 构建 CLI（可选）
+## 1. 从源码构建 CLI
 
 ```bash
 cargo build -p cyclaw-cli --release

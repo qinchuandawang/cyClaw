@@ -147,7 +147,7 @@ cyClaw 把这三件事变成一条闭环：
 
 - 读：当前项目目录；写：`docs/` 与 `.cyclaw/`。
 - 模型调用与联网默认关闭，需显式配置 Provider 并授权。
-- 默认不修改源码文件，不运行任意 Shell，不静默上传项目内容。
+- 默认不修改源码文件；**MCP 不暴露任意 Shell 或任意路径写入**，不静默上传项目内容。CLI 的 `exec` 由用户显式调用，仅记录执行事件，不受 `policy` 约束。
 - 所有写操作保留 Patch、事件与撤销能力，可从 Git diff 和 `.cyclaw/events.jsonl` 追溯。
 - 详见 [安全说明](../SECURITY.md) 与 [隐私说明](../PRIVACY.md)。
 

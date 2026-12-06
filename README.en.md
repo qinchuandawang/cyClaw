@@ -7,6 +7,7 @@
 - Primary repository: [GitHub](https://github.com/qinchuandawang/cyClaw)
 - Mirror: [Gitee](https://gitee.com/zhu-chengyuu/cy-claw)
 - Current version: `0.2.0` (pre-1.0; MCP tools, CLI flags and the `.cyclaw/` format may still change)
+- Status: **no GitHub Release yet** — build from source (see Quick Start below); `0.2.0` is not tagged.
 - License: [MIT](LICENSE)
 
 ## The problem
@@ -90,7 +91,7 @@ See [CLI reference](docs/reference/cli.md) and [MCP tools](docs/reference/mcp-to
 
 - Local by default: state, facts, tasks, patches, index and events live in project `.cyclaw/`, which should not be committed.
 - Offline by default: model calls and network access require explicit provider configuration; API keys are stored only as environment-variable names or editor secrets.
-- Writes are limited to `docs/` and `.cyclaw/`; no source-code edits and no arbitrary shell access.
+- Knowledge writes are limited to `docs/` and `.cyclaw/`; no source-code edits. **The MCP server exposes no arbitrary Shell or file-write interface.** The CLI's `cyclaw exec -- <command>` is an explicitly invoked wrapper that only records execution results; it is not guarded by `policy` and is not a sandbox.
 - **There is no automatic document-write path**: no `auto` strategy and no `allow_auto_apply_docs`; every write goes through an explicit patch apply guarded by `allow_docs_apply` (off by default).
 - All writes keep patches, events and revert paths, traceable through Git diff and `.cyclaw/events.jsonl`.
 

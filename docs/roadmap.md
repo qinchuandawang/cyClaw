@@ -31,7 +31,7 @@
 ### P0：让新用户能在 5 分钟内跑通
 - 补齐非 Windows 平台的 CLI 发布物，让 VSIX 不再只内置 Windows x64 CLI。
 - 在 GitHub Releases 提供清晰的安装矩阵与校验信息。
-- 持续维护 README / 定位文档 / 插件描述 / CHANGELOG 的口径一致（验收标准见 `PLAN.md` §9）。
+- 持续维护 README / 定位文档 / 插件描述 / CHANGELOG 的口径一致（验收标准见本文件与 `docs/positioning.md`）。
 
 ### P1：让主张可验证
 - 扩充 `docs/benchmarks.md` 的样本：从仓库 fixtures 扩展到真实开源项目。
@@ -49,7 +49,7 @@
 
 ## 3. 明确不做
 
-- 不改业务源码、不运行任意 Shell、不静默写文档。
+- 不改业务源码；MCP 不暴露任意 Shell 或任意路径写入；不静默写文档。CLI 的 `exec` 由用户显式调用，仅记录执行结果。
 - 不做自动写入文档策略（代码中无 `auto` 策略，无 `allow_auto_apply_docs`）。
 - 不做通用 Coding Agent，不与 Codex / Claude Code 竞争代码生成能力。
 

@@ -7,6 +7,7 @@
 - 主仓库：[GitHub](https://github.com/qinchuandawang/cyClaw)
 - 镜像：[Gitee](https://gitee.com/zhu-chengyuu/cy-claw)
 - 当前版本：`0.2.0`（`v0.x` 阶段，MCP 工具、CLI 参数与 `.cyclaw/` 存储格式仍可能调整）
+- 当前状态：**暂无 GitHub Release**，请从源码构建（见下方快速开始）；`0.2.0` 尚未打 tag。
 - 许可证：[MIT](LICENSE)
 
 ## 解决什么问题
@@ -90,7 +91,7 @@ cyclaw task close "接口改造完成" --path <项目路径>
 
 - 默认本地：状态、事实、任务、Patch、索引、事件都写在项目 `.cyclaw/`，不应提交到 Git。
 - 默认不联网：模型调用与联网需显式配置 Provider 并授权；API Key 只保存环境变量名或编辑器 SecretStorage。
-- 只写 `docs/` 与 `.cyclaw/`；不改业务源码，不提供任意 Shell 能力。
+- 知识写入只涉及 `docs/` 与 `.cyclaw/`，不改业务源码；**MCP 不提供任意 Shell 或任意文件写入**。CLI 的 `cyclaw exec -- <command>` 是用户显式调用的命令包装器，仅记录执行结果，不受 `policy` 约束，不是受限沙箱。
 - **不存在自动写入文档的路径**：没有 `auto` 策略、没有 `allow_auto_apply_docs`；文档写入必须经 Patch 显式应用并受 `allow_docs_apply`（默认关闭）约束。
 - 所有写操作保留 Patch、事件与撤销能力，可从 Git diff 和 `.cyclaw/events.jsonl` 追溯。
 
