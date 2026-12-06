@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main, master]
+    tags: ['v*']
   pull_request:
     branches: [main, master]
 
@@ -61,9 +62,9 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - name: 编译插件
+      - name: 构建插件
         working-directory: apps/idea
-        run: ./gradlew compileKotlin --no-daemon
+        run: ./gradlew buildPlugin --no-daemon
 
   security:
     name: Secret scan

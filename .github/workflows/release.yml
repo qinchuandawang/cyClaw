@@ -14,8 +14,39 @@ permissions:
   contents: write
 
 jobs:
+  verify:
+    name: 发布前验证
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - uses: dtolnay/rust-toolchain@1.96.0
+        with:
+          components: rustfmt, clippy
+      - name: Rust 测试与静态检查
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo test --workspace
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.9.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: apps/vscode/pnpm-lock.yaml
+      - name: VS Code 插件检查
+        working-directory: apps/vscode
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run check
+          pnpm run compile
+
   cli:
     name: CLI (${{ matrix.asset_name }})
+    needs: verify
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -35,6 +66,8 @@ jobs:
             extension: ""
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
       - uses: dtolnay/rust-toolchain@1.96.0
       - name: 构建 CLI
         run: cargo build --release -p cyclaw-cli
@@ -55,18 +88,22 @@ jobs:
 
   vscode:
     name: VS Code VSIX (Windows x64)
+    needs: verify
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
       - uses: dtolnay/rust-toolchain@1.96.0
+      # pnpm 必须先于 setup-node 安装：cache: pnpm 需要 pnpm 已在 PATH 中。
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.9.0
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: pnpm
           cache-dependency-path: apps/vscode/pnpm-lock.yaml
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 11.9.0
       - name: 打包 VSIX
         shell: pwsh
         run: ./scripts/package-vscode.ps1
@@ -78,9 +115,12 @@ jobs:
 
   idea:
     name: IntelliJ IDEA plugin
+    needs: verify
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -96,9 +136,12 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    needs: [cli, vscode, idea]
+    needs: [verify, cli, vscode, idea]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
       - uses: actions/download-artifact@v4
         with:
           path: release/assets
