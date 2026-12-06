@@ -13,6 +13,7 @@
 
 ### 变更
 
+- 对账口径变更：极性相反的事实优先判为 `Conflict`（推荐 `supersede`），不再被高相似度误判为 `Duplicate` 并推荐 `merge`；报告新增 `polarity_conflict_count` / `truncated` / `total_facts`，历史报告的 duplicate/conflict 计数不再可比。
 - MSRV 由声明值 `1.85` 修正为实测值 `1.88`（1.85/1.86/1.87 均因依赖或 `let_chains` 失败，1.88 通过）。
 - 新增 `rust-toolchain.toml` 固定 1.96.0；CI 增加 MSRV、依赖审计（`rustsec/audit-check`）、Windows 冒烟（`smoke-cli.ps1`、`test-observer-e2e.ps1`）作业；IDEA 的 CI 由 `compileKotlin` 改为 `buildPlugin`。
 - VS Code 插件新增 ESLint 与 6 个纯逻辑单测；`permissionEnabled` / `permissionLabel` / `secretKey` 抽到 `src/logic.ts`。

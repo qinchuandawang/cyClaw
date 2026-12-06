@@ -560,6 +560,14 @@ pub struct ReconciliationReport {
     pub stale_count: usize,
     #[serde(default)]
     pub drift_count: usize,
+    /// 因极性相反被判为冲突的条目数（与 conflict_count 存在交集）。
+    #[serde(default)]
+    pub polarity_conflict_count: usize,
+    /// Active 事实超过对账上限时为 true，total_facts 给出被截断前的总数。
+    #[serde(default)]
+    pub truncated: bool,
+    #[serde(default)]
+    pub total_facts: usize,
     pub created_at: String,
 }
 
@@ -1909,41 +1917,42 @@ pub fn reconcile_knowledge(
 ) -> Result<ReconciliationReport> {
     ensure_memory_dirs(project_root)?;
     let _lock = acquire_lock(project_root, "memory", Duration::from_secs(5))?;
-    let facts = list_facts(project_root)?
+    let all_facts = list_facts(project_root)?
         .into_iter()
         .filter(|fact| fact.status == FactStatus::Active)
-        .take(1_000)
         .collect::<Vec<_>>();
+    let total_facts = all_facts.len();
+    let facts = all_facts.into_iter().take(1_000).collect::<Vec<_>>();
+    let truncated = total_facts > facts.len();
     let mut findings = Vec::new();
-    let mut seen_pairs = HashSet::new();
+    let mut polarity_conflicts = 0usize;
 
     for (index, left) in facts.iter().enumerate() {
         for right in facts.iter().skip(index + 1) {
-            let pair = if left.id < right.id {
-                (left.id.clone(), right.id.clone())
-            } else {
-                (right.id.clone(), left.id.clone())
-            };
-            if !seen_pairs.insert(pair) {
-                continue;
-            }
             let similarity = token_similarity(&left.statement, &right.statement);
-            if similarity >= 0.65 {
+            let left_polarity = polarity(&left.statement);
+            let right_polarity = polarity(&right.statement);
+            // 极性相反优先判冲突：merge 会把互斥约束合并为一条，直接销毁信息。
+            if similarity >= 0.35 && left_polarity != right_polarity {
+                let confidence = if similarity >= 0.65 { 90 } else { 80 };
+                findings.push(finding(
+                    ReconciliationKind::Conflict,
+                    vec![left.id.clone(), right.id.clone()],
+                    format!(
+                        "两条事实包含相反约束（相似度 {:.0}%），需要确认哪条仍然有效",
+                        similarity * 100.0
+                    ),
+                    "supersede",
+                    confidence,
+                ));
+                polarity_conflicts += 1;
+            } else if similarity >= 0.65 {
                 findings.push(finding(
                     ReconciliationKind::Duplicate,
                     vec![left.id.clone(), right.id.clone()],
                     format!("两条事实语义高度重复，相似度 {:.0}%", similarity * 100.0),
                     "merge",
                     (similarity * 100.0) as u8,
-                ));
-            } else if similarity >= 0.35 && polarity(&left.statement) != polarity(&right.statement)
-            {
-                findings.push(finding(
-                    ReconciliationKind::Conflict,
-                    vec![left.id.clone(), right.id.clone()],
-                    "两条相关事实包含相反约束，需要确认哪条仍然有效".to_string(),
-                    "supersede",
-                    80,
                 ));
             }
         }
@@ -2039,6 +2048,9 @@ pub fn reconcile_knowledge(
             .iter()
             .filter(|value| value.kind == ReconciliationKind::EvidenceDrift)
             .count(),
+        polarity_conflict_count: polarity_conflicts,
+        truncated,
+        total_facts,
         findings,
         created_at: now,
     };
@@ -2053,7 +2065,9 @@ pub fn reconcile_knowledge(
             "duplicates":report.duplicate_count,
             "conflicts":report.conflict_count,
             "stale":report.stale_count,
-            "drift":report.drift_count
+            "drift":report.drift_count,
+            "polarity_conflicts":report.polarity_conflict_count,
+            "truncated":report.truncated
         }),
     )?;
     Ok(report)
@@ -2656,12 +2670,43 @@ fn token_similarity(left: &str, right: &str) -> f32 {
     intersection / union
 }
 
+/// 判断陈述是否表达否定约束。先剔除「不同/不断」等非否定用法，避免假冲突。
 fn polarity(value: &str) -> bool {
-    [
-        "不", "禁止", "不得", "不能", "无需", "never", "not", "forbid",
-    ]
-    .iter()
-    .any(|marker| value.to_lowercase().contains(marker))
+    const NON_NEGATIVE: &[&str] = &[
+        "不同",
+        "不断",
+        "不管",
+        "不论",
+        "不限于",
+        "不仅",
+        "非常",
+        "未来",
+    ];
+    const NEGATIVE: &[&str] = &[
+        "不",
+        "未",
+        "无",
+        "非",
+        "不可",
+        "严禁",
+        "切勿",
+        "避免",
+        "拒绝",
+        "无需",
+        "禁止",
+        "never",
+        "not",
+        "forbid",
+        "disable",
+        "prohibited",
+        "must not",
+    ];
+
+    let lower = value.to_lowercase();
+    let cleaned = NON_NEGATIVE
+        .iter()
+        .fold(lower, |text, marker| text.replace(marker, ""));
+    NEGATIVE.iter().any(|marker| cleaned.contains(marker))
 }
 
 fn resolve_evidence_path(project_root: &Path, value: &str) -> Result<PathBuf> {
@@ -3218,6 +3263,42 @@ mod tests {
         let report = reconcile_knowledge(temp.path(), Some(task.id)).unwrap();
         assert!(report.stale_count >= 2);
         assert!(report.duplicate_count >= 1);
+    }
+
+    #[test]
+    fn reconciliation_prioritizes_polarity_conflict_and_avoids_non_negative_false_positive() {
+        let temp = tempfile::tempdir().unwrap();
+        seed(
+            &temp,
+            &[
+                fact("a", "退款处理完成后开启二次确认"),
+                fact("b", "退款处理完成后不开启二次确认"),
+                fact("c", "不同项目的退款流程彼此独立"),
+            ],
+        );
+
+        let report = reconcile_knowledge(temp.path(), None).unwrap();
+        let conflict = report
+            .findings
+            .iter()
+            .find(|item| {
+                item.fact_ids.contains(&"a".to_string()) && item.fact_ids.contains(&"b".to_string())
+            })
+            .expect("互斥事实必须产生 finding");
+        assert_eq!(conflict.kind, ReconciliationKind::Conflict);
+        assert_eq!(conflict.recommended_operation, "supersede");
+        assert!(conflict.confidence >= 90, "高相似互斥应给更高置信度");
+        assert!(report.polarity_conflict_count >= 1);
+        assert!(!report.truncated);
+        assert_eq!(report.total_facts, 3);
+        assert!(
+            !report
+                .findings
+                .iter()
+                .any(|item| item.kind == ReconciliationKind::Conflict
+                    && item.fact_ids.contains(&"c".to_string())),
+            "「不同」不应产生假冲突"
+        );
     }
 
     #[test]
@@ -4158,6 +4239,9 @@ mod tests {
             conflict_count: 0,
             stale_count: 0,
             drift_count: 0,
+            polarity_conflict_count: 0,
+            truncated: false,
+            total_facts: 0,
             created_at: created_at.to_string(),
         };
         let older = report("z_older", "2026-08-04T12:00:00Z");
