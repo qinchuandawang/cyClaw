@@ -1,7 +1,7 @@
 use std::fs;
 use std::fs::OpenOptions;
 use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -328,14 +328,21 @@ pub fn check_write_path(
 
 pub fn check_model_call(project_root: &Path, level: PermissionLevel) -> Result<PolicyCheck> {
     let policy = load_or_default(project_root)?;
-    let allowed = level >= PermissionLevel::ModelCall && policy.permissions.allow_model_call;
+    let permissions = &policy.permissions;
+    // 模型调用是本项目唯一的联网行为，两个开关必须同时启用。
+    let allowed = level >= PermissionLevel::ModelCall
+        && permissions.allow_model_call
+        && permissions.allow_network;
+    let reason = if allowed {
+        "允许模型调用".to_string()
+    } else if !permissions.allow_model_call {
+        "模型调用未授权".to_string()
+    } else {
+        "模型联网未授权：请同时启用 allow_model_call 与 allow_network".to_string()
+    };
     Ok(PolicyCheck {
         allowed,
-        reason: if allowed {
-            "允许模型调用".to_string()
-        } else {
-            "模型调用未授权".to_string()
-        },
+        reason,
         normalized_path: "model_call".to_string(),
     })
 }
@@ -347,7 +354,7 @@ pub fn check_write_path_with_policy(
 ) -> PolicyCheck {
     let normalized = normalize_path(target);
 
-    if normalized.contains("..") {
+    if has_parent_component(&normalized) {
         return denied(normalized, "路径包含 ..");
     }
 
@@ -421,7 +428,35 @@ pub fn default_policy() -> PolicyConfig {
 
 fn policy_from_yaml(value: serde_yaml::Value) -> PolicyConfig {
     let mut policy = default_policy();
+    if let Some(schema_version) = value.get("schema_version").and_then(|value| value.as_u64()) {
+        policy.schema_version = schema_version as u32;
+    }
     if let Some(permissions) = value.get("permissions") {
+        // 补齐此前「CLI 会显示、配置却不生效」的字段。
+        if let Some(default_level) = permissions
+            .get("default_level")
+            .and_then(|value| serde_yaml::from_value::<PermissionLevel>(value.clone()).ok())
+        {
+            policy.permissions.default_level = default_level;
+        }
+        if let Some(read_scope) = permissions
+            .get("read_scope")
+            .and_then(|value| value.as_sequence())
+        {
+            policy.permissions.read_scope = read_scope
+                .iter()
+                .filter_map(|value| value.as_str().map(ToString::to_string))
+                .collect();
+        }
+        if let Some(denied_paths) = permissions
+            .get("denied_paths")
+            .and_then(|value| value.as_sequence())
+        {
+            policy.permissions.denied_paths = denied_paths
+                .iter()
+                .filter_map(|value| value.as_str().map(ToString::to_string))
+                .collect();
+        }
         if let Some(write_scopes) = permissions
             .get("write_scopes")
             .and_then(|value| value.as_sequence())
@@ -563,11 +598,21 @@ fn is_denied_path(policy: &PolicyConfig, normalized: &str) -> bool {
 
 fn path_in_scope(path: &str, scope: &str) -> bool {
     let normalized_scope = normalize_path(scope).trim_end_matches('/').to_string();
+    // "." 是项目根的自然写法，表示允许项目内全部路径。
+    if normalized_scope.is_empty() || normalized_scope == "." {
+        return true;
+    }
     path == normalized_scope || path.starts_with(&format!("{}/", normalized_scope))
 }
 
 fn normalize_path(path: &str) -> String {
     path.replace('\\', "/").trim_start_matches("./").to_string()
+}
+
+fn has_parent_component(path: &str) -> bool {
+    Path::new(&path.replace('\\', "/"))
+        .components()
+        .any(|component| component == Component::ParentDir)
 }
 
 fn denied(normalized_path: String, reason: &str) -> PolicyCheck {
@@ -645,6 +690,71 @@ mod tests {
                 .count();
             assert_eq!(owners, 1, "第 {} 轮出现多个锁持有者", round);
         }
+    }
+
+    #[test]
+    fn model_call_requires_both_switches() {
+        let temp = tempfile::tempdir().unwrap();
+        assert!(
+            !check_model_call(temp.path(), PermissionLevel::ModelCall)
+                .unwrap()
+                .allowed
+        );
+        set_permission(temp.path(), "allow_model_call", true).unwrap();
+        let check = check_model_call(temp.path(), PermissionLevel::ModelCall).unwrap();
+        assert!(!check.allowed);
+        assert!(check.reason.contains("allow_network"));
+
+        set_permission(temp.path(), "allow_network", true).unwrap();
+        assert!(
+            check_model_call(temp.path(), PermissionLevel::ModelCall)
+                .unwrap()
+                .allowed
+        );
+    }
+
+    #[test]
+    fn yaml_denied_paths_and_root_scope_take_effect() {
+        let temp = tempfile::tempdir().unwrap();
+        fs::create_dir_all(policy_path(temp.path()).parent().unwrap()).unwrap();
+        fs::write(
+            policy_path(temp.path()),
+            r#"
+schema_version: 1
+permissions:
+  default_level: model_call
+  read_scope: ["."]
+  write_scopes: ["."]
+  denied_paths: ["secret.md", "**/*.pem"]
+  allow_model_call: false
+  allow_network: false
+  allow_docs_apply: false
+model_policy: {}
+automation: {}
+"#,
+        )
+        .unwrap();
+
+        let policy = load_or_default(temp.path()).unwrap();
+        assert_eq!(policy.permissions.default_level, PermissionLevel::ModelCall);
+        assert_eq!(
+            policy.permissions.denied_paths,
+            vec!["secret.md", "**/*.pem"]
+        );
+        assert!(
+            check_write_path_with_policy(&policy, "docs/a.md", PermissionLevel::DocsWrite).allowed
+        );
+        assert!(
+            !check_write_path_with_policy(&policy, "secret.md", PermissionLevel::DocsWrite).allowed
+        );
+        assert!(
+            !check_write_path_with_policy(&policy, "docs/a/../b.md", PermissionLevel::DocsWrite)
+                .allowed
+        );
+        assert!(
+            check_write_path_with_policy(&policy, "docs/v1..2.md", PermissionLevel::DocsWrite)
+                .allowed
+        );
     }
 
     #[test]

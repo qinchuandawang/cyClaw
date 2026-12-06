@@ -2074,7 +2074,7 @@ fn main() -> Result<()> {
                     render_bool(policy.permissions.allow_model_call)
                 );
                 println!(
-                    "允许联网: {}",
+                    "允许联网: {}（模型调用需与「允许模型调用」同时开启）",
                     render_bool(policy.permissions.allow_network)
                 );
                 println!(

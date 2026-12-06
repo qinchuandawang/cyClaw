@@ -56,6 +56,8 @@
 | `cyclaw policy show` / `check` / `set` | 权限策略查看与调整 |
 | `cyclaw hooks run` / `install-git` / `status` | 会话与 Git Hook |
 
+`cyclaw policy show` 展示的 `default_level`、`write_scopes`、`denied_paths` 与 YAML 配置实时一致。`allow_network` 与 `allow_model_call` 必须**同时开启**才允许模型调用（模型调用是本项目唯一的联网行为）；`read_scope` 为预留字段，当前不参与权限判定。写入范围设为 `["."]` 表示允许项目内全部写入，仍受 `denied_paths` 约束。
+
 ## 写入边界
 
 - 只写 `docs/` 与 `.cyclaw/`；不改业务源码。
