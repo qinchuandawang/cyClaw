@@ -102,7 +102,6 @@ cyclaw task close "接口改造完成" --path <项目路径>
 - [定位 v1.0](docs/positioning.md) — 唯一口径来源：是什么、为谁做、不做什么。
 - [文档入口](docs/README.md) — 全部文档的分类与阅读顺序。
 - [架构概览](docs/architecture.md) / [路线图](docs/roadmap.md) / [基准结果](docs/benchmarks.md)。
-- [定位诊断报告](docs/positioning-audit-2026-12.md) — 本轮重构的问题清单与证据。
 
 ## 路线图与现状
 

@@ -102,7 +102,6 @@ See [SECURITY.md](SECURITY.md), [PRIVACY.md](PRIVACY.md) and [Positioning v1.0 �
 - [Positioning v1.0](docs/positioning.md) — the single source of truth.
 - [Docs index](docs/README.md) — categories and reading order.
 - [Architecture](docs/architecture.md) / [Roadmap](docs/roadmap.md) / [Benchmarks](docs/benchmarks.md).
-- [Positioning audit](docs/positioning-audit-2026-12.md) — findings and evidence behind this refactor.
 
 ## Status and roadmap
 

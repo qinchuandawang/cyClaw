@@ -36,8 +36,6 @@
 - [架构概览](architecture.md)
 - [路线图](roadmap.md)
 - [基准结果](benchmarks.md)
-- [定位诊断报告（2026-12）](positioning-audit-2026-12.md)
-- [面试稿（求职资产，非产品文档）](portfolio/interview-drill.md)
 
 ## 文档约定
 
