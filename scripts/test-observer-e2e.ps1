@@ -4,6 +4,9 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+# cyclaw.exe 以 UTF-8 输出中文；PowerShell 默认按系统 ANSI 解码会导致匹配失败。
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+
 if ([string]::IsNullOrWhiteSpace($CyclawExe)) {
   cargo build -p cyclaw-cli | Out-Null
   $CyclawExe = Join-Path $PSScriptRoot "..\target\debug\cyclaw.exe"

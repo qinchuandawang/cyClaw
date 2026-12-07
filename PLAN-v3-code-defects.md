@@ -460,7 +460,7 @@ scripts/test-observer-e2e.ps1、scripts/check-mcp-tools-doc.ps1。
 - `apps/idea/gradlew buildPlugin`：BUILD SUCCESSFUL（1m 6s）。
 - `scripts/check-mcp-tools-doc.ps1`：代码 51 / 文档 51，差异 0。
 - `scripts/smoke-cli.ps1`：MCP tools/resources smoke、CLI accept/draft/apply smoke 均通过。
-- `scripts/test-observer-e2e.ps1`：**未通过**（`.cyclaw/execution-events.jsonl` 未生成）。已用 `a352ae6` 与 `d7390c6` 两个本轮之前的版本复现同样失败，判定为**预先存在的脚本/环境问题，非本轮回归**。
+- `scripts/test-observer-e2e.ps1`：**通过**（后续补修，见 §13）。原失败由三因叠加：Observer 事件自激风暴、陈旧锁判定反转、脚本 UTF-8 解码缺失；连续 3 轮复测稳定通过。
 
 ### 12.4 §7 验收检查表
 
@@ -485,6 +485,36 @@ scripts/test-observer-e2e.ps1、scripts/check-mcp-tools-doc.ps1。
 - §6 Step 6 的验收表述「`git grep fs::write` 仅剩明确豁免处」按 §3.8 清单执行：清单内 8 处已全部替换；清单外仍有配置/画像/收件箱/Hook/索引及测试代码的 `fs::write`，本轮未纳入改动。
 - D6-C 的 `fingerprint_version` 落在 `FactPatch` 上，事务日志不单独存版本而由 Patch 推导，双读效果等价。
 - 未用真实 Codex / IDEA 客户端做端到端 MCP 接入验证，仅覆盖协议层集成测试与插件单测。
-- Observer E2E 脚本失败为本轮前已存在问题（基线复现），未在本轮修复范围。
+- Observer E2E 脚本失败为本轮前已存在问题（基线复现），已在 §13 补修完成。
 - §10 登记的 S2 专题（中文检索分词、索引流式化、排序语义、`exec` 权限化等）保持未修。
-- 待用户手动：`git push github main`；确认后再打 `v0.2.x` tag。
+- 待用户手动：`git push github main`（用户已授权执行，见 §13）；暂不打 tag。
+
+---
+
+## 13. Observer E2E 补修（2026-12-07）
+
+> 用户授权继续处理 §12.5 遗留的 Observer E2E 失败；发布动作为「仅 push、不打 tag」。
+
+### 13.1 根因（实证）
+
+原 `scripts/test-observer-e2e.ps1` 稳定失败，日志显示 `observer-state.json` 的 `events_received` 达 675、`last_success_at` 停在初始时刻，但 `.cyclaw/execution-events.jsonl` 从未生成。三层根因：
+
+1. **自激风暴（主因）**：`ObserverCommand::Run` 分支对每个文件事件先调用 `record_observer_metrics`，后者写 `.cyclaw/observer-state.json`；写盘又触发新事件，形成无限循环，256 容量 channel 被淹没，真实的 `package.json` / surefire 报告事件被丢弃。
+2. **陈旧锁判定反转（Step 2 引入）**：`lock_is_stale` 写成取反匹配，导致「进程已死判为存活、进程存活反而判陈旧」。200 轮并发测试因同进程走提前返回分支而漏检；跨进程重启场景暴露。
+3. **脚本编码缺失**：中文 Windows 下 PowerShell 以系统 ANSI 解码 `cyclaw.exe` 的 UTF-8 输出，`变更=否` 等断言匹配失败。
+
+### 13.2 修复
+
+| 文件 | 变更 |
+|---|---|
+| `crates/cyclaw-cli/src/main.rs` | 事件相关性过滤前置到 `record_observer_metrics` 写盘之前，打断自激循环 |
+| `crates/cyclaw-policy/src/lib.rs` | 陈旧锁判定改为仅在明确判定进程退出时才算陈旧；新增「已退出进程残留锁可重新获取」回归测试 |
+| `scripts/test-observer-e2e.ps1` | 设置 `[Console]::OutputEncoding` 为 UTF-8 |
+| `CHANGELOG.md` | 记录三项修复 |
+
+### 13.3 验证
+
+- `scripts/test-observer-e2e.ps1`：连续 3 轮通过（Observer E2E passed）。
+- `cargo test --workspace`：27 组 `test result: ok`，0 失败。
+- `cargo clippy --workspace --all-targets -- -D warnings`：通过。
+- `cargo fmt --all -- --check`：通过。

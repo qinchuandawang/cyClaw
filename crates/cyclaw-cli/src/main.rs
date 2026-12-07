@@ -1162,10 +1162,12 @@ fn main() -> Result<()> {
                 loop {
                     match receiver.recv_timeout(maintenance) {
                         Ok(Ok(event)) => {
-                            let _ = record_observer_metrics(&project_root, 1, 0, 0, 0, 0);
+                            // 必须先过滤再记指标：record_observer_metrics 会写 .cyclaw/observer-state.json，
+                            // 若在过滤前调用，自身写盘产生的事件会再次进入循环，形成自激风暴淹没真实变更。
                             if !is_relevant_watch_event(&project_root, &event) {
                                 continue;
                             }
+                            let _ = record_observer_metrics(&project_root, 1, 0, 0, 0, 0);
                             let mut paths = event.paths;
                             thread::sleep(debounce);
                             let mut coalesced = 0;

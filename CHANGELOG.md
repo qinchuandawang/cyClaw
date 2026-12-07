@@ -15,6 +15,9 @@
 - `task_id` / 文档 `patch_id` 全链路标识符校验，MCP schema 补 `pattern` / `maxLength`；文档目标路径改为 canonicalize + 组件级 `..` 判断，合法双点文件名不再被误拒。
 - 事件日志追加加锁并报告坏行号；文档 Patch 增加事务日志与原子写，MCP 启动时恢复；task / 对账 / 草稿 / 配置写入统一使用公共 `atomic_write`。
 - 证据校验覆盖 `evidence` 全集；脱敏支持中文键名、裸凭据与 YAML 多行值；文档草稿 ID 纳入时间戳与内容摘要，显式操作路径也执行去重。
+- 修复 Observer 文件监听自激风暴：事件相关性过滤改为在指标写盘前执行，避免 `observer-state.json` 的写入事件反复触发循环、淹没真实文件变更；`test-observer-e2e.ps1` 连续 3 轮通过。
+- 修正陈旧锁判定反转：仅在明确判定持有进程已退出时才将锁判为陈旧，`Running` / `Unknown` 一律保守视为存活；补「已退出进程残留锁可重新获取」回归测试。此项修正上一轮引入的判定反转。
+- `test-observer-e2e.ps1` 统一以 UTF-8 解码子进程输出，修复中文 Windows 下「变更=否」等断言因编码错乱而失败。
 
 ### 变更
 

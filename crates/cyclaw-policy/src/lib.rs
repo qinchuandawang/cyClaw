@@ -115,8 +115,9 @@ fn lock_is_stale(path: &Path) -> bool {
     if pid == std::process::id() {
         return false;
     }
-    // 无法判定进程状态时保守视为存活，避免把存活锁误删导致互斥静默失效。
-    !matches!(process_is_running(pid), ProcessState::NotRunning)
+    // 仅当明确判定进程已退出时锁才算陈旧；Running/Unknown 一律视为存活，
+    // 避免因进程查询失败而误删存活锁导致互斥静默失效。
+    matches!(process_is_running(pid), ProcessState::NotRunning)
 }
 
 enum ProcessState {
@@ -677,6 +678,19 @@ mod tests {
         assert!(lock_exists(temp.path(), "watch"));
         let error = acquire_lock(temp.path(), "watch", Duration::from_millis(10)).unwrap_err();
         assert!(error.to_string().contains("获取项目锁超时"));
+    }
+
+    #[test]
+    fn lock_of_exited_process_is_stale_and_reacquirable() {
+        let temp = tempfile::tempdir().unwrap();
+        let lock_dir = temp.path().join(CYCLE_DIR).join(LOCK_DIR);
+        fs::create_dir_all(&lock_dir).unwrap();
+        // 构造一个不可能存在的进程 pid，模拟 Observer 被强杀后残留的锁。
+        fs::write(lock_dir.join("observer.lock"), "99999999:ff-ff").unwrap();
+
+        assert!(!lock_exists(temp.path(), "observer"));
+        let _lock = acquire_lock(temp.path(), "observer", Duration::from_secs(1))
+            .expect("已退出进程的残留锁应可重新获取");
     }
 
     #[test]
